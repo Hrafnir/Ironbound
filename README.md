@@ -2,15 +2,17 @@
 
 A single-player, turn-based mercenary RPG made in Godot 4.8. The Grey Wolves have sworn to free the prisoners of Wolfscar. The Jarl holds the mountain pass, your soldiers expect pay tomorrow, and one of them has a brother in the cells.
 
-[**Play Ironbound in your browser**](https://hrafnir.github.io/Ironbound/) · [Download a release](https://github.com/Hrafnir/Ironbound/releases/latest)
+[**Download Ironbound**](https://github.com/Hrafnir/Ironbound/releases/latest) · [Play on GitHub Pages](https://hrafnir.github.io/Ironbound/) · [Deployment status](https://github.com/Hrafnir/Ironbound/actions)
 
 ![Ivar wearing the company’s plunder in the inventory](screenshots/Inventory.png)
 
 ## Play
 
-Use a desktop browser with WebGL 2 and a mouse. The first load downloads about 100 MB. Browser saves stay in that browser profile and can be lost if you clear site data or play in private mode. The desktop and web versions keep separate saves.
+**Browser download** — Extract the entire [browser ZIP](https://github.com/Hrafnir/Ironbound/releases/download/v0.3.1/Ironbound-0.3.1-Browser.zip) and open **Play Ironbound.html** in a desktop browser with WebGL 2. Keep the assets folder beside it. Local file support varies by browser.
 
-For offline play, import **project.godot** into Godot 4.8 and press **F5**. You can also download **Ironbound.pck** from Releases and run `godot --main-pack Ironbound.pck` using Godot 4.8.
+**Online** — Open [GitHub Pages](https://hrafnir.github.io/Ironbound/) in a desktop browser with WebGL 2 and a mouse. The first load downloads about 100 MB. If the deployment is still queued, use the downloads above. Browser saves stay in that browser profile and can be lost if you clear site data or play in private mode. The desktop and web versions keep separate saves.
+
+**Godot desktop** — Import **project.godot** into Godot 4.8 and press **F5**. You can also download **Ironbound.pck** from Releases and run `godot --main-pack Ironbound.pck` using Godot 4.8.
 
 The game keeps a single campaign in `user://ironbound.save`, including the current battle, active oath and enemy turn. On macOS this is under `~/Library/Application Support/Godot/app_userdata/Ironbound/`. Starting a new campaign replaces that save after confirmation.
 

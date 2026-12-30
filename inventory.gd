@@ -627,6 +627,11 @@ func _attributes(it:Dictionary):
 	elif it.kind:
 		tx("Requires a bow." if it.kind=="quiver" else "Fits a sword, spear or belt knife.",1141,512,17,GOLD,strong)
 
+# The default Web font has no right arrow glyph.
+func _change_label(before:int, after:int, unit:String) -> String:
+	var link := "to" if OS.has_feature("web") else "→"
+	return "%d %s %d %s"%[before,link,after,unit]
+
 func _set_info(s:Dictionary,it:Dictionary,plan:Dictionary,owned:bool):
 	var region:int = it.region
 	var r := Rect2(1138,532,433,99)
@@ -636,7 +641,7 @@ func _set_info(s:Dictionary,it:Dictionary,plan:Dictionary,owned:bool):
 		var count:int = s.set_counts[region]
 		var projected:int = plan.after.set_counts[region] if plan.ok else count
 		var label := "%d worn"%count
-		if count!=projected: label = "%d → %d worn"%[count,projected]
+		if count!=projected: label = _change_label(count,projected,"worn")
 		tx(data.name,1153,559,20,GOLD,title,267)
 		tx(label,1415,559,16,MUTED,strong,139,R)
 		for i in 2:
@@ -680,7 +685,7 @@ func _exchange(s:Dictionary,it:Dictionary,plan:Dictionary,source:String):
 		if source=="ledger":
 			desc = "Standard issue. Loot and merchant stock can have additional bonuses." if it.trophy_id<0 else "A trophy of battle. Harder contracts improve your chances."
 		elif plan.after.max_ap!=s.max_ap:
-			desc += ("   ·   " if desc else "")+"%d → %d AP"%[s.max_ap,plan.after.max_ap]
+			desc += ("   ·   " if desc else "")+_change_label(s.max_ap,plan.after.max_ap,"AP")
 			warn = plan.after.max_ap<s.max_ap
 		elif not desc:
 			desc = "Fits an empty slot. Compare the effect on each mercenary below."

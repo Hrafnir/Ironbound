@@ -1,0 +1,9 @@
+.godot/
+.DS_Store
+build/
+*.pck
+*.save
+*.save.*
+.env
+.env.*
+export_credentials.cfg

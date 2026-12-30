@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="en">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+	<meta name="theme-color" content="#101818">
+	<meta name="description" content="Lead the Grey Wolves across a divided valley in a turn-based mercenary campaign.">
+	<title>$GODOT_PROJECT_NAME</title>
+	$GODOT_HEAD_INCLUDE
+	<style>
+		:root { color-scheme: dark; --brass: #dbb77c; }
+		* { box-sizing: border-box; }
+		html, body { margin: 0; height: 100%; overflow: hidden; background: #0d0f11; }
+		body { font: 16px Georgia, "Times New Roman", serif; color: #f6e5c4; }
+		canvas { display: block; outline: none; touch-action: none; }
+		#curtain {
+			position: fixed; inset: 0; isolation: isolate; overflow: auto;
+			display: grid; padding: 2rem 1.25rem; text-align: center;
+			background: radial-gradient(ellipse at 50% 45%, #2d4240 0%, #172627 37%, #0b1114 83%);
+		}
+		#curtain::before {
+			content: ""; position: fixed; inset: clamp(8px, 2vmin, 22px);
+			border: 1px solid #cfac6e44; outline: 1px solid #cfac6e1c;
+			outline-offset: 4px; pointer-events: none;
+		}
+		#hills { position: fixed; z-index: -1; left: 0; bottom: 0; width: 100%; height: 44%; }
+		main { margin: auto; width: min(100%, 34rem); }
+		#crest { width: clamp(58px, 16vmin, 128px); filter: drop-shadow(0 8px 14px #02060666); }
+		h1 {
+			margin: 0.25em 0 0.65em; font-weight: normal; font-size: clamp(1.75rem, 8vmin, 4.7rem);
+			letter-spacing: 0.12em; padding-left: 0.12em; line-height: 1.1; text-transform: uppercase;
+			text-shadow: 0 2px 10px #0008;
+		}
+		#loading { width: min(92%, 22rem); margin: auto; }
+		#track { position: relative; height: 3px; background: #060e0e; box-shadow: 0 1px #fff2; }
+		#track::before, #track::after {
+			content: ""; position: absolute; top: -2px; width: 7px; height: 7px;
+			transform: rotate(45deg); background: var(--brass);
+		}
+		#track::before { left: -12px; }
+		#track::after { right: -12px; }
+		#fill { height: 100%; width: 0; background: var(--brass); box-shadow: 0 0 9px #d294366b; }
+		#caption {
+			display: flex; justify-content: space-between; margin: 16px 0 0;
+			color: var(--brass); font-size: 0.82rem; letter-spacing: 0.13em; text-transform: uppercase;
+		}
+		#message { margin: 0 auto; white-space: pre-line; line-height: 1.5; overflow-wrap: anywhere; }
+		button {
+			margin-top: 1.5rem; padding: 0.7em 2.1em; cursor: pointer;
+			font: inherit; background: #193a40; border: 1px solid var(--brass); color: inherit;
+		}
+		button:hover, button:focus-visible { background: #245055; }
+		@media (max-height: 390px) {
+			#crest { width: 52px; }
+			h1 { font-size: 1.75rem; }
+		}
+	</style>
+</head>
+<body>
+	<canvas id="canvas" tabindex="0" aria-label="Ironbound game"></canvas>
+	<div id="curtain">
+		<svg id="hills" viewBox="0 0 1200 300" preserveAspectRatio="none" aria-hidden="true">
+			<path fill="#243637" opacity=".4" d="M0 34l80 53 37-4 46 35 54-16 55 34 49 5 35 32 117 15 55 27 86-8 48-24 50-7 72-36 30 6 45-28 28 7 59-49 38 6 55-46 47 12 53-42 61 8v286H0Z"/>
+			<path fill="#111d20" d="M0 61l69 48 51 4 64 37 47-7 30 23 65 10 48 28 74 4 80 33 94-8 88-43 51-3 63-39 41 5 65-39 26 10 39-15 30 7 43-14 73-36 59 16v218H0Z"/>
+			<path fill="#0a1114" d="M0 104l118 66 79 4 40 20 79 24 75 4 64 35 103 14 131-23 68-31 81-7 42-28 60-4 41-22 75 9 85-39 59-6v180H0Z"/>
+		</svg>
+		<main>
+			<img id="crest" alt="" src="index.icon.png">
+			<h1>$GODOT_PROJECT_NAME</h1>
+			<div id="loading">
+				<div id="track" role="progressbar" aria-label="Game download" aria-valuemin="0" aria-valuemax="100">
+					<div id="fill"></div>
+				</div>
+				<p id="caption"><span id="phase">Loading the valley</span><span id="percent"></span></p>
+			</div>
+			<p id="message" role="status"></p>
+			<button id="retry" type="button" hidden>Try again</button>
+			<noscript>Enable JavaScript to play Ironbound.</noscript>
+		</main>
+	</div>
+	<script src="$GODOT_URL"></script>
+	<script>
+	(() => {
+		'use strict';
+		const config = $GODOT_CONFIG;
+		const byId = id => document.getElementById(id);
+		const curtain = byId('curtain');
+		const canvas = byId('canvas');
+		const expected = Object.values(config.fileSizes || {}).reduce((sum, size) => sum + size, 0);
+		let stopped = false;
+
+		function stop(message, action) {
+			if (stopped) return;
+			stopped = true;
+			if (!curtain.isConnected) document.body.appendChild(curtain);
+			byId('loading').hidden = true;
+			byId('message').textContent = message;
+			const retry = byId('retry');
+			retry.textContent = action;
+			retry.hidden = false;
+			retry.onclick = () => location.reload();
+			retry.focus();
+		}
+
+		function fail(error) {
+			console.error(error);
+			const detail = error instanceof Error ? error.message : String(error || 'Please reload the page.');
+			stop('Ironbound could not start.\n' + detail, 'Try again');
+		}
+
+		function progress(bytes, total) {
+			const size = Math.max(expected, total);
+			if (!size || stopped) return;
+			const percent = Math.min(100, Math.floor(100 * bytes / size));
+			byId('track').setAttribute('aria-valuenow', String(percent));
+			byId('fill').style.width = percent + '%';
+			byId('percent').textContent = percent + '%';
+			if (percent === 100) byId('phase').textContent = 'Gathering the company';
+		}
+
+		async function start() {
+			if (location.protocol === 'file:') throw new Error('Open this game through a web server.');
+			if (typeof Engine === 'undefined') throw new Error('The game engine could not be loaded.');
+			const missing = Engine.getMissingFeatures({ threads: $GODOT_THREADS_ENABLED });
+			if (missing.length) throw new Error(missing.join('\n'));
+			const engine = new Engine(config);
+			await engine.startGame({
+				canvas,
+				onProgress: progress,
+				onExit(code) {
+					if (code) fail('The game stopped with exit code ' + code + '.');
+					else stop('The game has closed.', 'Play again');
+				}
+			});
+			if (stopped) return;
+			// Godot resumes its own audio context on the first input to the canvas.
+			curtain.remove();
+			canvas.focus({ preventScroll: true });
+		}
+
+		// A failed WebAssembly load can reject before startGame returns its promise.
+		const onRejection = event => fail(event.reason);
+		window.addEventListener('unhandledrejection', onRejection);
+		start().catch(fail).finally(() => window.removeEventListener('unhandledrejection', onRejection));
+	})();
+	</script>
+</body>
+</html>

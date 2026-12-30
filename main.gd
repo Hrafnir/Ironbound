@@ -1,0 +1,535 @@
+extends Node2D
+## The campaign owns the persistent world. The tactical controller is restored
+## from it at launch, including partially completed turns and pending outcomes.
+const Campaign := preload("res://campaign.gd")
+const Combat := preload("res://combat.gd")
+var game := Campaign.new()
+var fight := Combat.new()
+var mixer := preload("res://sound.gd").new()
+var atlas := preload("res://atlas.gd").new()
+var header := preload("res://header.gd").new()
+var panel := preload("res://dialogs.gd").new()
+var hud := preload("res://orders.gd").new()
+var inventory := preload("res://inventory.gd").new()
+var browse_spoils := false
+var board := preload("res://board.gd").new()
+var fonts := []
+var grain: ImageTexture
+var glow: ImageTexture
+var clock := 0.0
+var mouse := Vector2(-100,-100)
+var hover := ""
+var hint := ""
+var hover_time := 0.0
+var modal := ""
+var last_modal := ""
+var toast := ""
+var toast_left := 0.0
+var save_path := Campaign.SAVE_PATH
+var save_failed := false
+var muted := false
+var in_battle := false
+var place := 0
+var pledge := 0
+var champion := -1
+var replace_slot := false
+var hero := 0
+var inspected: Dictionary = {}
+var trying := false
+var inspect_parent := ""
+var page := 0
+var travel_left := 0.0
+var travel_from := 0
+var busy := 0.0
+var actor := 0
+var order := "attack"
+var casualties := []
+var report_at := 0.0
+var report_text := ""
+var last_won := false
+var last_round := 0
+var transition := 0.0
+var _ignore_frame := -1
+var quitting := false
+
+func _font(serif:bool,weight:int,spacing:=0) -> Font:
+	var base := SystemFont.new()
+	base.font_names = PackedStringArray(["Georgia","Palatino","DejaVu Serif"] if serif else ["Avenir Next","Segoe UI","DejaVu Sans"])
+	base.font_weight = weight
+	if spacing == 0: return base
+	var variant := FontVariation.new()
+	variant.base_font = base
+	variant.spacing_glyph = spacing
+	return variant
+
+func _surface():
+	var img := Image.create(128,128,false,Image.FORMAT_RGBA8)
+	var noise := FastNoiseLite.new()
+	noise.frequency = 0.078
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 33
+	for x in 128:
+		for y in 128:
+			var k := rng.randf()*0.65+noise.get_noise_2d(x,y)*0.4
+			img.set_pixel(x,y,Color(k,k,k))
+	grain = ImageTexture.create_from_image(img)
+	for x in 128:
+		for y in 128:
+			var d := Vector2(x-64,y-64).length()/64.0
+			img.set_pixel(x,y,Color(1,1,1,pow(maxf(0,1-d*d),4)))
+	glow = ImageTexture.create_from_image(img)
+
+func _ready():
+	get_tree().auto_accept_quit = false
+	Engine.max_fps = 60
+	get_window().min_size = Vector2i(960,540)
+	fonts = [_font(false,500),_font(false,650),_font(true,700),_font(false,720,2)]
+	_surface()
+	add_child(mixer)
+	for view in [atlas,board,hud,header,inventory,panel]:
+		view.bind(self)
+		add_child(view)
+	if FileAccess.file_exists(save_path):
+		if not game.load_game(save_path):
+			modal = "corrupt"
+		elif game.battle:
+			if fight.restore(game.battle):
+				replace_slot = game.battle.get("can_deploy",false)
+				actor = clampi(game.battle.get("actor",0),0,game.roster.size()-1)
+				in_battle = true
+			else:
+				modal = "corrupt"
+	place = game.location
+	_sync()
+	if not modal: _pending()
+
+func _sync():
+	inventory.visible = modal=="inventory"
+	header.visible = not inventory.visible
+	atlas.visible = not in_battle and not inventory.visible
+	board.visible = in_battle
+	hud.visible = in_battle
+	if in_battle:
+		mixer.scene(["battle","fort","battle","battle","coast","fort"][game.location])
+	else:
+		mixer.scene("camp" if modal in ["camp","event"] else "map")
+	hover = ""
+	hint = ""
+	_ignore_frame = Engine.get_process_frames()
+
+func _store():
+	if modal=="corrupt": return
+	if in_battle:
+		game.battle = fight.dump()
+		game.battle.actor = actor
+		game.battle.can_deploy = replace_slot
+	save_failed = not game.save_game(save_path)
+
+func _pending():
+	if game.status!="active":
+		open("ending")
+	elif game.event:
+		open("event")
+	elif browse_spoils:
+		browse_spoils = false
+		_open_pack("loot")
+
+func _open_pack(tab: String):
+	if in_battle or travel_left>0 or game._blocked() or modal not in ["","hero","recruit"]: return
+	hero = clampi(hero,0,game.roster.size()-1)
+	toast_left = 0
+	inventory.reset(tab)
+	open("inventory")
+
+func open(k:String):
+	last_modal = modal
+	modal = k
+	page = 0
+	_sync()
+
+func say(s:String):
+	toast = s
+	toast_left = 2.9
+
+func _notification(what):
+	if what==NOTIFICATION_WM_CLOSE_REQUEST: _quit_game()
+
+func _quit_game():
+	if quitting: return
+	quitting = true
+	mixer.stop()
+	await get_tree().create_timer(0.18).timeout
+	get_tree().quit()
+
+func _process(delta):
+	if quitting: return
+	clock += delta
+	transition = maxf(0.0,transition-delta)
+	toast_left = maxf(0.0,toast_left-delta)
+	travel_left = maxf(0.0,travel_left-delta)
+	busy = maxf(0.0,busy-delta)
+	hover_time += delta
+	if in_battle and not modal and busy<=0:
+		if fight.result:
+			_conclude()
+		elif fight.turn==1:
+			fight.enemy_step()
+			_consume()
+		elif not fight.units[actor].alive:
+			_select_next()
+	_update_hover()
+	for view in [atlas,board,hud,header,inventory,panel]:
+		if view.visible: view.queue_redraw()
+
+func _area(p:Vector2) -> Dictionary:
+	if Engine.get_process_frames()<=_ignore_frame or travel_left>0: return {}
+	if modal=="inventory": return inventory.index_at(p)
+	if modal: return panel.index_at(p)
+	for layer in [header,hud,board,atlas]:
+		if layer.visible:
+			var area:Dictionary = layer.index_at(p)
+			if area: return area
+	return {}
+
+func _update_hover():
+	var area := _area(mouse)
+	var code:String = area.get("key","")
+	if hover!=code:
+		hover_time = 0
+		hover = code
+	hint = area.get("tip","")
+	var clickable:bool = area.get("enabled",false) and (not hover.begins_with("hex/") or _can_order())
+	Input.set_default_cursor_shape(Input.CURSOR_POINTING_HAND if clickable else Input.CURSOR_ARROW)
+
+func _input(event):
+	if quitting: return
+	if event is InputEventMouse:
+		mouse = event.position
+	if modal=="inventory" and inventory.handle(event): return
+	if event is InputEventMouseButton and event.pressed:
+		if event.button_index==MOUSE_BUTTON_RIGHT:
+			if modal: _back()
+			elif in_battle: order="attack"
+			else: place = game.location
+		if event.button_index==MOUSE_BUTTON_LEFT:
+			var a := _area(mouse)
+			if a.get("enabled",false): command(a.key)
+		if event.button_index==MOUSE_BUTTON_WHEEL_DOWN and modal=="log":
+			page = mini(page+1,_pages()-1)
+		if event.button_index==MOUSE_BUTTON_WHEEL_UP and modal=="log":
+			page = maxi(0,page-1)
+	elif event is InputEventKey and event.pressed and not event.echo:
+		match event.keycode:
+			KEY_ESCAPE: _back()
+			KEY_M: command("audio")
+			KEY_V: command("inspect")
+			KEY_I: command("inventory")
+			KEY_F11: _fullscreen()
+			KEY_H:
+				if not modal: open("help")
+				elif modal=="help": _back()
+			KEY_TAB:
+				if _can_order(): _select_next()
+			KEY_SPACE:
+				if _can_order(): command("end")
+			KEY_1,KEY_2,KEY_3,KEY_4,KEY_5,KEY_6:
+				var i:int = event.keycode-KEY_1
+				if modal or i>=game.roster.size(): return
+				if not in_battle: command("hero/%d"%i)
+				elif _can_order() and fight.units[i].alive: _select(i)
+			KEY_Q,KEY_W,KEY_E:
+				if _can_order(): command({KEY_Q:"attack",KEY_W:"skill",KEY_E:"guard"}[event.keycode])
+
+func _pages() -> int:
+	return maxi(1,ceili((fight.log.size() if in_battle else game.journal.size())/7.0))
+
+func _fullscreen():
+	var win := get_window()
+	win.mode = Window.MODE_WINDOWED if win.mode==Window.MODE_FULLSCREEN else Window.MODE_FULLSCREEN
+
+func _back():
+	match modal:
+		"inspect":
+			modal = last_modal
+			last_modal = inspect_parent
+			inspected = {}
+			trying = false
+			_sync()
+		"event","corrupt","ending": return
+		"inventory":
+			if inventory.cancel(): return
+			open(last_modal if last_modal in ["hero","recruit"] else "")
+		"report": command("accept")
+		"confirm": open("ending" if game.status!="active" else "menu")
+		"log","help": open("menu" if last_modal=="menu" else "")
+		"":
+			if in_battle and order=="skill": order="attack"
+			else: open("menu")
+		_: open("")
+
+func _can_order() -> bool:
+	return in_battle and fight.turn==0 and not modal and not fight.result and busy<=0
+
+func _select(i:int):
+	actor = i
+	order = "attack"
+
+func _select_next():
+	var n := game.roster.size()
+	for i in range(1,n+1):
+		var j := (actor+i)%n
+		if fight.units[j].alive and fight.units[j].ap>=2:
+			_select(j)
+			return
+	for i in n:
+		if fight.units[i].alive:
+			_select(i)
+			return
+
+func _battle_action(cell:Vector2i):
+	if not _can_order(): return
+	var target := fight.unit_at(cell)
+	if target>=0 and fight.units[target].team==0:
+		if replace_slot and order=="swap" and target!=actor:
+			var prev:Vector2i = fight.units[actor].pos
+			fight.units[actor].pos = cell
+			fight.units[target].pos = prev
+			order = "attack"
+			mixer.fx("step",cell.x/5.0-0.9)
+			_store()
+			return
+		_select(target)
+		mixer.fx("click")
+		return
+	if order=="swap":
+		say("Choose a second mercenary to swap positions.")
+		return
+	var key := order if target>=0 else "move"
+	if fight.act(actor,key,cell):
+		order="attack"
+		_consume()
+	else: say(fight.preview(actor,key,cell).reason)
+
+func _consume():
+	var offset := 0.0
+	replace_slot = false
+	var events := fight.events.duplicate(true)
+	fight.events.clear()
+	busy = board.animate(events)
+	for e in events:
+		var pan:float = e.to.x/5.0-0.9 if e.has("to") else 0.0
+		match e.type:
+			"move": mixer.fx("step",pan)
+			"guard": mixer.fx("guard",pan)
+			"hit","miss":
+				var arrow:bool = fight.units[e.id].weapon=="bow"
+				if arrow: mixer.fx("bow",e.from.x/5.0-0.9)
+				var duration := (0.47 if arrow else 0.37) + (0.07 if e.skill else 0.0)
+				get_tree().create_timer(offset+duration*0.56).timeout.connect(mixer.fx.bind(e.type,pan))
+				offset += duration
+			"round":
+				actor = game.roster.size()-1
+				_select_next()
+				say("Round %d   ·   Your turn"%fight.round_no)
+			"end": busy = maxf(busy,0.55)
+	if fight.turn==0 and not fight.result and fight.units[actor].ap<2: _select_next()
+	_store()
+
+func _conclude():
+	report_at = clock
+	last_won = fight.result=="victory"
+	last_round = fight.round_no
+	casualties = []
+	for u in fight.units:
+		if u.team==0: casualties.append(u.duplicate(true))
+	report_text = game.finish_battle(fight.report())
+	in_battle = false
+	mixer.fx("win" if last_won else "lose")
+	open("report")
+	_store()
+
+func _inspect_gear():
+	if modal=="inspect":
+		_back()
+		return
+	if modal=="inventory" and not inventory.confirm_sale:
+		inspected = inventory.displayed()
+		trying = inventory.try_on
+	elif _can_order() and fight.units[actor].alive:
+		inspected = game._member(fight.units[actor].party_id)
+		trying = false
+	else: return
+	if inspected.is_empty(): return
+	toast_left = 0
+	inspect_parent = last_modal
+	mixer.fx("click")
+	open("inspect")
+
+func command(key:String):
+	if key=="inspect":
+		_inspect_gear()
+		return
+	if modal=="inspect" and key not in ["back","audio","full"]: return
+	if modal=="inventory" and key not in ["back","inventory","audio","full"]:
+		inventory.command(key)
+		return
+	var parts := key.split("/")
+	var choice := int(parts[1]) if parts.size()>1 else 0
+	var action := parts[0]
+	if action not in ["sign","hex","end","guard","audio","travel","start","hire","food","upgrade","learn"]: mixer.fx("click")
+	match action:
+		"inventory":
+			if modal=="inventory": _back()
+			else: _open_pack(parts[1] if parts.size()>1 else "stash")
+			return
+		"spoils":
+			browse_spoils = true
+			open("")
+			_pending()
+			return
+		"site":
+			place = choice
+			return
+		"hero":
+			hero = choice
+			open("hero")
+			return
+		"camp","recruit","help","log","menu","confirm","retreat":
+			open(action)
+			return
+		"supplies":
+			if not in_battle: open("recruit")
+			return
+		"next":
+			page = mini(_pages()-1,page+1)
+			return
+		"prev":
+			page = maxi(0,page-1)
+			return
+		"back":
+			_back()
+			return
+		"accept":
+			open("")
+			_pending()
+			return
+		"audio":
+			muted = not muted
+			mixer.mute(muted)
+			say("Sound off" if muted else "Sound on")
+			return
+		"full":
+			_fullscreen()
+			return
+		"quit":
+			_quit_game()
+			return
+		"continue_company":
+			if game.status!="won": return
+			game.continue_company()
+			open("")
+			_store()
+			_open_pack("loot" if game.last_loot else "stash")
+			return
+		"new":
+			game.reset()
+			hero = 0
+			browse_spoils = false
+			place = 0
+			busy = 0
+			in_battle = false
+			travel_left = 0
+			transition = 0.38
+			open("")
+		"travel":
+			if place==game.location: return
+			travel_from=game.location
+			say(game.travel(place))
+			travel_left=1.0
+			mixer.fx("travel")
+		"rest":
+			say(game.rest())
+			transition = 0.38
+			open("")
+		"hire":
+			say(game.recruit())
+			mixer.fx("coin")
+			open("")
+		"food":
+			say(game.buy_food())
+			mixer.fx("coin")
+		"upgrade":
+			say(game.upgrade(game.roster[hero].id,parts[1]))
+			mixer.fx("coin")
+		"learn":
+			say(game.learn(game.roster[hero].id,parts[1]))
+			mixer.fx("level")
+		"resolve":
+			say(game.resolve(choice))
+			open("")
+		"start":
+			if not game.contract(place).available or in_battle: return
+			pledge = 0
+			champion = -1
+			if game.contract(game.location).kind=="final":
+				command("sign")
+			else:
+				open("oath")
+			return
+		"oath":
+			pledge = choice
+			return
+		"champion":
+			pledge = 3
+			champion = choice
+			return
+		"swap":
+			if replace_slot and _can_order():
+				order = "attack" if order=="swap" else "swap"
+			return
+		"sign":
+			var job := game.contract(place)
+			if not job.available or in_battle: return
+			fight.start(game.party(),job)
+			var oaths := game.oaths(champion)
+			if not game.take_oath(oaths[pledge].key,champion): return
+			modal = ""
+			replace_slot = true
+			in_battle = true
+			busy = 0.28
+			transition = 0.3
+			_select(0)
+			_sync()
+			mixer.fx("start")
+			toast_left = 0
+		"hex":
+			_battle_action(Vector2i(choice,int(parts[2])))
+			return
+		"unit":
+			if _can_order() and fight.units[choice].alive: _select(choice)
+			return
+		"attack","skill":
+			if _can_order() and fight.units[actor].ap>=fight.order_cost(actor,action):
+				order=action
+			return
+		"guard":
+			if _can_order() and fight.act(actor,"guard",fight.units[actor].pos):
+				order="attack"
+				_consume()
+			return
+		"end":
+			if not _can_order(): return
+			order="attack"
+			replace_slot = false
+			fight.end_turn()
+			busy = 0.36
+			mixer.fx("start")
+		"flee":
+			open("")
+			fight.retreat()
+			_consume()
+			return
+		_: return
+	_store()
+	if not modal and not in_battle: _pending()
+	_ignore_frame = Engine.get_process_frames()

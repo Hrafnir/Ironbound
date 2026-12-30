@@ -1,0 +1,1149 @@
+extends RefCounted
+## Ironbound. All campaign mutations happen here, outside the tactical board.
+## Pass party() by value into the battle. Only finish_battle() commits casualties.
+
+const Combat = preload("res://combat.gd")
+const Catalog = preload("res://catalog.gd")
+const Armory = preload("res://armory.gd")
+const SETS := Armory.SETS
+const SAVE_PATH := "user://ironbound.save"
+const SAVE_VERSION := 2
+const INVENTORY_FIELDS := ["stash", "shop", "last_loot", "last_loot_kept", "next_item_id", "discovered", "trophies"]
+const MAX_ROSTER := 6
+const REQUIRED_FAME := 60
+const CROWN := "The Crown"
+const COMMONS := "The Commons"
+const CHURCH := "The Church"
+
+const SITES := [
+	{"name":"Stoneford", "type":"Walled Town", "faction":CROWN, "desc":"At the river gate the bailiff pays gold for loyalty. Half the watch posts on the walls stand empty."},
+	{"name":"Iron Crag", "type":"Mine", "faction":CROWN, "desc":"The valley's smiths get their iron here. Deep in the tunnels, a hammer still rings at night."},
+	{"name":"Brookstead", "type":"Village", "faction":COMMONS, "desc":"The valley's last full granaries stand here. A wolf's head is carved into every door."},
+	{"name":"Grey Abbey", "type":"Abbey", "faction":CHURCH, "desc":"The sisters tend the wounded on both sides. In the crypt they guard a ledger of the missing."},
+	{"name":"Brinehaven", "type":"Harbor", "faction":COMMONS, "desc":"Herring, salt and contraband change hands on the quay. The fishers know who pays the raiders."},
+	{"name":"Wolfscar", "type":"Fortress", "faction":CROWN, "desc":"From his old border keep, the Jarl demands a son from every farm in the valley."},
+]
+
+# Travel days. The far routes cost an extra day's provisions and pay.
+const DISTANCES := [
+	[0,1,1,1,1,2],
+	[1,0,1,1,2,2],
+	[1,1,0,2,2,2],
+	[1,1,2,0,1,1],
+	[1,2,2,1,0,1],
+	[2,2,2,1,1,0],
+]
+
+# Each site has two alternating commissions. First victory in a new town
+# pays extra renown, so the shortest road to the fortress also involves travel.
+const JOBS := [
+	[
+		["Bridge Watch", "Bandits demand a toll in blood at the bridge. Clear the road before the grain wagons arrive.", "hunt", 1],
+		["The Last Watch", "The bailiff has gone for reinforcements. Hold the river gate for five rounds.", "hold", 2],
+	],
+	[
+		["The Black Helms", "The Jarl's men have taken the miners hostage. Kill their leader before he seals the shaft.", "raid", 4],
+		["Under the Crag", "The night watch has vanished. Wipe out the band camped by the forge.", "hunt", 4],
+	],
+	[
+		["The Last Harvest", "The farmers are fleeing with their seed grain. Hold for five rounds as the wagons escape.", "hold", 1],
+		["The Tithe", "A false bailiff has come for the last of the cattle. Kill him before he reaches the farm.", "raid", 2],
+	],
+	[
+		["Grave Robbers", "Pilgrims fear the path across the marsh. Hunt down the grave robbers who prey on them.", "hunt", 2],
+		["The Vesper Bell", "The sisters are carrying the wounded out the back. Hold the abbey gate for five rounds.", "hold", 3],
+	],
+	[
+		["Salt in the Wound", "The winter catch sits chained in port. Kill the officer who commands the Jarl's blockade.", "raid", 2],
+		["False Lights", "A false beacon has lured a ship onto the rocks. Hunt down the wreckers.", "hunt", 2],
+	],
+	[
+		["Siege of Wolfscar", "Cut a path to the prison tower. Kill the Jarl and his entire guard to free the valley.", "final", 5],
+	],
+]
+
+# The siege is a one-time contract. These jobs cycle only if the player
+# chooses to keep the company together after freeing the prisoners.
+const WOLFSCAR_PATROLS := [
+	["Tracks in the Ash", "The Jarl's stragglers are hunting freed prisoners. Track them down in the pass.", "hunt", 4],
+	["The Broken Gate", "The last of the Jarl's guard want the keep back. Hold the breach for five rounds.", "hold", 4],
+]
+
+# Portrait order is stable. Dead warriors never return to recruitment.
+# name | origin | weapon | health | armor | skill | defense | power | spirit | wage | bio
+const PEOPLE := [
+	["Ivar", "Housecarl", "sword", 51, 20, 74, 13, 1, 4, 6, "He broke his oath when the Jarl ordered him to burn Brookstead."],
+	["Runa", "Huntress", "bow", 42, 10, 77, 7, 2, 1, 5, "She learned the bow hunting reindeer. Her brother lies in chains at Wolfscar."],
+	["Torvald", "Shipwright", "axe", 55, 14, 69, 6, 4, 6, 6, "He hewed the keel of the Jarl's ship. Now he means to sink it."],
+	["Leif", "Shepherd", "spear", 45, 12, 73, 10, 1, -5, 4, "He first raised a spear to save his sister from a wolf."],
+	["Signe", "Gate Guard", "sword", 52, 20, 76, 12, 2, 4, 6, "She held the west gate alone all night. They dismissed her for letting refugees in."],
+	["Aslak", "Poacher", "bow", 43, 10, 76, 8, 3, -2, 5, "He lost a fingertip for each deer he took. His bow hand is still steady."],
+	["Eira", "Ferrywoman", "spear", 48, 15, 74, 11, 2, 2, 5, "She rowed the wounded across the strait under siege. She knows the current and her own strength."],
+	["Hallvard", "Miner", "axe", 54, 16, 71, 8, 4, 5, 6, "He survived the cave-in at Iron Crag. Even in snow, he sleeps under open skies."],
+]
+const RECRUITS := [4, 7, 6, 5, 5, 7]
+const TALENTS := [
+	{"key":"stride", "name":"Lightfoot", "desc":"Each step costs 2 AP, even in mud, uphill or leaving melee."},
+	{"key":"rally", "name":"Battle Cry", "desc":"Each kill restores 12 morale to the whole company."},
+	{"key":"pierce", "name":"Mailbreaker", "desc":"Half of all damage bypasses armor."},
+	{"key":"eagle", "name":"Hawkeye", "desc":"+7 accuracy."},
+	{"key":"oak", "name":"Oakheart", "desc":"+12 maximum HP. Restores 12 HP at once."},
+	{"key":"parry", "name":"Parry", "desc":"+5 defense."},
+]
+
+var sites := SITES
+var day: int
+var gold: int
+var food: int
+var fame: int
+var morale: int
+var location: int
+var roster: Array
+var fallen: Array
+var journal: Array
+var battle: Dictionary
+var event: Dictionary
+var status: String
+var reputation: Dictionary
+var _wins: Array
+var _next_id: int
+var _chapter: int
+var _seed: int
+var _banner: int
+var _stories: Dictionary
+var oath: String
+var _oath_member: int
+var _sworn: bool
+var oaths_kept: int
+var oaths_broken: int
+var stash: Array
+var shop: Array
+var last_loot: Array
+var last_loot_kept: bool
+var discovered: Dictionary
+var trophies: Dictionary
+var _next_item_id: int
+
+
+func _init() -> void:
+	reset()
+
+
+func reset() -> void:
+	sites = SITES
+	day = 1
+	gold = 210
+	food = 28
+	fame = 0
+	morale = 72
+	location = 0
+	roster = []
+	fallen = []
+	journal = []
+	battle = {}
+	event = {}
+	status = "active"
+	reputation = {CROWN: 0, COMMONS: 0, CHURCH: 0}
+	_wins = [0, 0, 0, 0, 0, 0]
+	_next_id = 1
+	_chapter = 0
+	_banner = 0
+	_stories = {}
+	oath = "none"
+	_oath_member = -1
+	_sworn = false
+	oaths_kept = 0
+	oaths_broken = 0
+	_seed = randi_range(1, 999999)
+	_next_item_id = 1
+	discovered = {}
+	trophies = {}
+	last_loot = []
+	last_loot_kept = false
+	for i in 4:
+		_enlist(i)
+	stash = _issue(Catalog.reserve())
+	_restock()
+	_note("The Grey Wolves swear to free the prisoners at Wolfscar. Earn 60 renown to rally the valley.")
+
+
+func _soldier(face: int) -> Dictionary:
+	var soldier := _original_stats(face)
+	Armory.outfit(soldier, morale, PEOPLE[face][8])
+	_banner_buff(soldier)
+	return soldier
+
+
+func _original_stats(face: int) -> Dictionary:
+	var p: Array = PEOPLE[face]
+	var level_bonus := mini(2, fame / 30)
+	var hp: int = p[3] + 2 * level_bonus
+	var skills: Array[String] = []
+	return {
+		"id":_next_id, "portrait":face, "name":p[0], "background":p[1], "weapon":p[2],
+		"hp":hp, "max_hp":hp, "armor":p[4], "skill":p[5] + 2 * level_bonus,
+		"defense":p[6] + level_bonus, "power":p[7], "morale":clampi(morale + p[8], 0, 100),
+		"wage":p[9] + level_bonus, "bio":p[10], "traits":skills, "level":1 + level_bonus,
+		"xp":0, "xp_next":50 + 25 * level_bonus, "points":level_bonus, "kills":0,
+		"weapon_level":1, "armor_level":1, "scars":0,
+	}
+
+
+func _enlist(face: int) -> void:
+	var soldier := _soldier(face)
+	_issue(soldier.gear.values())
+	roster.append(soldier)
+	_next_id += 1
+
+
+func _discover(item: Dictionary) -> void:
+	discovered[item.base_id] = true
+	if item.trophy_id >= 0:
+		trophies[item.trophy_id] = true
+
+
+# IDs are consumed only when a physical object enters play, never for previews.
+func _issue(items: Array, owned: bool = true) -> Array:
+	for item in items:
+		item.id = _next_item_id
+		_next_item_id += 1
+		if owned:
+			_discover(item)
+	return items
+
+
+func _restock() -> void:
+	shop = _issue(Catalog.stock(location, day, _seed), false)
+
+
+func _member(id: int) -> Dictionary:
+	for soldier in roster:
+		if soldier.id == id:
+			return soldier
+	return {}
+
+
+func party() -> Array:
+	return roster.duplicate(true)
+
+
+func _note(text: String) -> String:
+	journal.push_front("Day %d · %s" % [day, text])
+	if journal.size() > 60:
+		journal.pop_back()
+	return text
+
+
+func goal() -> String:
+	if status == "won":
+		return "Wolfscar has fallen. The prisoners are free."
+	if status == "lost":
+		return "The Grey Wolves have disbanded."
+	if _wins[5] > 0:
+		return "Relics recovered · %d / %d" % [trophies.size(), Catalog.TROPHIES.size() * 2]
+	if fame >= REQUIRED_FAME:
+		return "Slay the Jarl at Wolfscar"
+	return "Earn %d renown to assault Wolfscar" % REQUIRED_FAME
+
+
+func _update_wolfscar() -> void:
+	sites = SITES
+	if _wins[5] > 0 and status == "active":
+		sites = SITES.duplicate(true)
+		sites[5].desc = "The prison tower stands empty. Stragglers from the Jarl's guard still haunt the pass."
+
+
+func continue_company() -> String:
+	if status != "won":
+		return "Only a victorious company can march on."
+	status = "active"
+	_update_wolfscar()
+	return _note("The Grey Wolves ride on. The Jarl is dead, but his scattered guard still holds the high trails.")
+
+
+func _blocked() -> String:
+	if status != "active":
+		return "The campaign is over."
+	if not battle.is_empty() or _sworn:
+		return "Finish the battle first."
+	if not event.is_empty():
+		return "Make your choice first."
+	return ""
+
+
+func contract(i: int) -> Dictionary:
+	if i < 0 or i >= sites.size():
+		return {}
+	var job: Array = JOBS[i][_wins[i] % JOBS[i].size()]
+	if i == 5 and _wins[5] > 0 and status != "won":
+		job = WOLFSCAR_PATROLS[(_wins[5] - 1) % WOLFSCAR_PATROLS.size()]
+	var finale: bool = job[2] == "final"
+	var difficulty: int = 5 if finale else mini(4, job[3] + mini(2, _wins[i] / 2))
+	var reward: int = [0, 125, 165, 215, 275, 500][difficulty]
+	var renown: int = 30 if finale else 6 + 3 * difficulty + (3 if _wins[i] == 0 else 0)
+	var reason := _blocked()
+	if finale and fame < REQUIRED_FAME:
+		reason = "Requires 60 renown"
+	elif reason.is_empty() and i != location:
+		reason = "Travel to %s" % sites[i].name
+	return {
+		"name":job[0], "desc":job[1], "kind":job[2], "difficulty":difficulty, "site":i,
+		"seed":_seed + 10007 * i + 191 * _wins[i], "reward":reward, "fame":renown,
+		"faction":sites[i].faction, "available":reason.is_empty(), "reason":reason,
+	}
+
+
+## Previewing an oath never changes the campaign. Member IDs persist across deaths.
+func oaths(member: int = -1) -> Array:
+	var choices := [
+		{"key":"none", "name":"No Oath", "desc":"Fight for the agreed pay.", "member":-1, "gold":0, "fame":0, "penalty":0},
+	]
+	if (location == 5 and _wins[5] == 0) or roster.is_empty():
+		return choices
+	var hero := _member(member)
+	if hero.is_empty():
+		hero = roster[0]
+		for s in roster:
+			if s.kills > hero.kills:
+				hero = s
+	var job := contract(location)
+	var defense: bool = job.kind == "hold"
+	var risk: int = job.difficulty - 1
+	choices.append({
+		"key":"mercy", "name":"All Return", "desc":"Win without a single company member falling.",
+		"member":-1, "gold":25 + 5 * risk, "fame":2 + int(risk >= 2), "penalty":7,
+	})
+	choices.append({
+		"key":"swift", "name":"Swift Victory",
+		"desc":"Kill every foe before round 5. Holding out alone won't count." if defense else "Win by the end of round 4.",
+		"member":-1, "gold":25 + 5 * risk + (10 if defense else 0),
+		"fame":2 + int(risk >= 2), "penalty":8, "limit":4,
+	})
+	choices.append({
+		"key":"champion", "name":"The Champion", "desc":"Win the battle. %s must kill at least one foe and survive." % hero.name,
+		"member":hero.id, "gold":30 + 3 * risk, "fame":2, "penalty":9,
+	})
+	return choices
+
+
+func take_oath(key: String, member: int = -1) -> bool:
+	if _sworn or status != "active" or not event.is_empty():
+		return false
+	if key == "champion" and member != -1 and _member(member).is_empty():
+		return false
+	for option in oaths(member):
+		if option.key == key:
+			oath = key
+			_oath_member = option.member
+			_sworn = true
+			last_loot = []
+			last_loot_kept = false
+			return true
+	return false
+
+
+func current_oath() -> Dictionary:
+	var choices := oaths(_oath_member)
+	for option in choices:
+		if option.key == oath:
+			return option
+	return choices[0]
+
+
+func _keep_oath(pledge: Dictionary, report: Dictionary) -> bool:
+	if report.result != "victory":
+		return false
+	match pledge.key:
+		"mercy":
+			for u in report.party:
+				if u.hp <= 0:
+					return false
+			return true
+		"swift":
+			return report.get("rounds", 0) > 0 and report.rounds <= pledge.limit
+		"champion":
+			for u in report.party:
+				if u.id == pledge.member:
+					return u.hp > 0 and u.kills > 0
+	return false
+
+
+func wages() -> int:
+	var total := 0
+	for s in roster:
+		total += s.wage
+	return total
+
+
+func _spirits(change: int) -> void:
+	morale = clampi(morale + change, 0, 100)
+	for s in roster:
+		Armory.refresh(s, morale)
+
+
+func _end_check() -> void:
+	if status == "active" and (roster.is_empty() or morale <= 0):
+		status = "lost"
+		event = {}
+		_note("No one remains to carry the banner." if roster.is_empty() else "Morale broke. The last of the company went their separate ways.")
+
+
+# One ration per warrior. Shortfalls cut spirit, and healing requires provisions.
+func _day(healing: int, cheer: int) -> String:
+	var pay := wages()
+	var hunger := food < roster.size()
+	var debt := gold < pay
+	gold = maxi(0, gold - pay)
+	food = maxi(0, food - roster.size())
+	day += 1
+	if not hunger and healing > 0:
+		for s in roster:
+			s.hp = mini(s.max_hp, s.hp + healing)
+	var loss := (15 if hunger else 0) + (15 if debt else 0)
+	_spirits(-loss if loss else cheer)
+	_end_check()
+	if loss == 0:
+		return ""
+	var problem := "Hunger and unpaid wages" if hunger and debt else ("Hunger" if hunger else "Unpaid wages")
+	return " %s (−%d morale)." % [problem, loss]
+
+
+func travel_days(i: int) -> int:
+	return DISTANCES[location][i] if i >= 0 and i < sites.size() else 0
+
+
+func travel(i: int) -> String:
+	if not _blocked().is_empty():
+		return _blocked()
+	var days := travel_days(i)
+	if days == 0:
+		return "You are already here."
+	var warnings := ""
+	for d in days:
+		warnings += _day(4, 0)
+		if status != "active":
+			return "The company disbanded on the road." + warnings
+	location = i
+	_restock()
+	return _note("Reached %s after %d %s." % [sites[i].name, days, "day" if days == 1 else "days"] + warnings)
+
+
+func rest_heal() -> int:
+	return 18 + 4 * reputation[CHURCH]
+
+
+func rest() -> String:
+	if not _blocked().is_empty():
+		return _blocked()
+	var hungry := food < roster.size()
+	var warning := _day(rest_heal(), 7)
+	_restock()
+	var text := "Without rations, wounds cannot heal." if hungry else "Made camp. Each warrior recovered up to %d HP." % rest_heal()
+	return _note(text + warning)
+
+
+func food_cost() -> int:
+	return 27 - 4 * reputation[COMMONS]
+
+
+func buy_food() -> String:
+	if not _blocked().is_empty():
+		return _blocked()
+	var price := food_cost()
+	if gold < price:
+		return "Not enough gold."
+	gold -= price
+	food += 18
+	return _note("Bought 18 rations for %d gold." % price)
+
+
+func recruit_offer(i: int) -> Dictionary:
+	if i < 0 or i >= sites.size():
+		return {}
+	var face: int = RECRUITS[i]
+	var present := []
+	for s in roster + fallen:
+		present.append(s.portrait)
+	for n in 8:
+		if face not in present:
+			break
+		face = (face + 1) % 8
+	var candidate := _soldier(face)
+	candidate.cost = 60 + 5 * candidate.wage + 15 * (candidate.level - 1)
+	candidate.reason = _blocked()
+	if roster.size() >= MAX_ROSTER:
+		candidate.reason = "Company full"
+	elif face in present:
+		candidate.name = "No recruits"
+		candidate.reason = "No recruits"
+	elif gold < candidate.cost:
+		candidate.reason = "Not enough gold"
+	elif i != location:
+		candidate.reason = "Travel to %s" % sites[i].name
+	candidate.available = candidate.reason.is_empty()
+	return candidate
+
+
+func recruit() -> String:
+	var recruit_data := recruit_offer(location)
+	if not recruit_data.available:
+		return recruit_data.reason
+	gold -= recruit_data.cost
+	_enlist(recruit_data.portrait)
+	return _note("%s joined the Grey Wolves for %d gold." % [recruit_data.name, recruit_data.cost])
+
+
+func _find_item(items: Array, item_id: int) -> Dictionary:
+	for item in items:
+		if item.id == item_id:
+			return item
+	return {}
+
+
+func _owner(item_id: int) -> Dictionary:
+	for s in roster:
+		if not _find_item(s.gear.values(), item_id).is_empty():
+			return s
+	return {}
+
+
+func preview_gear(id: int, item_id: int, remove_slot: String = "") -> Dictionary:
+	var s := _member(id)
+	if item_id == 0:
+		return Armory.preview(s, {}, {}, remove_slot, morale)
+	var item := _find_item(stash, item_id)
+	var donor := {}
+	if item.is_empty():
+		item = _find_item(shop, item_id)
+	if item.is_empty():
+		donor = _owner(item_id)
+		if donor.is_empty():
+			return Armory.denied("Item unavailable.")
+		item = _find_item(donor.gear.values(), item_id)
+	return Armory.preview(s, donor, item, "", morale)
+
+
+func _apply_plan(plan: Dictionary) -> void:
+	for next in [plan.after, plan.source_after]:
+		if not next.is_empty():
+			# Preserve the member dictionary referenced by the UI.
+			_member(next.id).merge(next, true)
+	stash.append_array(plan.returned)
+
+
+func equip(id: int, item_id: int) -> String:
+	if not _blocked().is_empty():
+		return _blocked()
+	var plan := preview_gear(id, item_id)
+	if not plan.ok:
+		return plan.reason
+	if plan.source_after.is_empty():
+		var source := _find_item(stash, item_id)
+		if source.is_empty():
+			return "Buy this item first."
+		stash.erase(source)
+	var item := _find_item(plan.after.gear.values(), item_id)
+	_apply_plan(plan)
+	return _note("%s equipped %s." % [plan.after.name, item.name])
+
+
+func unequip(id: int, slot: String) -> String:
+	if not _blocked().is_empty():
+		return _blocked()
+	var plan := preview_gear(id, 0, slot)
+	if not plan.ok:
+		return plan.reason
+	_apply_plan(plan)
+	return _note("%s returned %s to the stash." % [plan.after.name, plan.returned[0].name])
+
+
+func buy_price(item: Dictionary) -> int:
+	if item.is_empty():
+		return 0
+	return maxi(ceili(item.price * 0.75), item.price - 5 * reputation[CROWN])
+
+
+func sell_price(item: Dictionary) -> int:
+	if item.is_empty():
+		return 0
+	return maxi(1, item.price / 4) + [0, 0, 10, 25][item.level]
+
+
+func buy_item(item_id: int) -> String:
+	if not _blocked().is_empty():
+		return _blocked()
+	var item := _find_item(shop, item_id)
+	if item.is_empty():
+		return "Item unavailable."
+	var price := buy_price(item)
+	if gold < price:
+		return "Not enough gold."
+	gold -= price
+	shop.erase(item)
+	stash.append(item)
+	_discover(item)
+	return _note("Bought %s for %d gold." % [item.name, price])
+
+
+func sell_item(item_id: int) -> String:
+	if not _blocked().is_empty():
+		return _blocked()
+	var item := _find_item(stash, item_id)
+	if item.is_empty():
+		return "Only items in the stash can be sold."
+	var price := sell_price(item)
+	gold += price
+	stash.erase(item)
+	last_loot.erase(item_id)
+	return _note("Sold %s for %d gold." % [item.name, price])
+
+
+func _upgrade_item(id: int, slot: String) -> Dictionary:
+	var s := _member(id)
+	if s.is_empty():
+		return {}
+	match slot:
+		"weapon", "main":
+			return s.gear.get("main", {})
+		"armor", "body":
+			return s.gear.get("body", {})
+	return {}
+
+
+func upgrade_cost(id: int, slot: String) -> int:
+	var item := _upgrade_item(id, slot)
+	if item.is_empty() or item.level >= 3:
+		return 0
+	return (48 if item.level == 1 else 85) - 5 * reputation[CROWN]
+
+
+func upgrade(id: int, slot: String) -> String:
+	if not _blocked().is_empty():
+		return _blocked()
+	var item := _upgrade_item(id, slot)
+	if item.is_empty():
+		return "Equip an item first."
+	var price := upgrade_cost(id, slot)
+	if price == 0:
+		return "Fully upgraded."
+	if gold < price:
+		return "Not enough gold."
+	gold -= price
+	Armory.improve(item)
+	Armory.refresh(_member(id), morale)
+	return _note("Improved %s to tier %d." % [item.name, item.level])
+
+
+func talents(id: int) -> Array:
+	var choices := []
+	var s := _member(id)
+	if s.is_empty():
+		return choices
+	for talent in TALENTS:
+		if talent.key not in s.traits:
+			choices.append(talent)
+	return choices
+
+
+func learn(id: int, key: String) -> String:
+	if not _blocked().is_empty():
+		return _blocked()
+	var s := _member(id)
+	if s.is_empty() or s.points <= 0:
+		return "No talent points left."
+	for t in talents(id):
+		if key == t.key:
+			s.traits.append(key)
+			s.points -= 1
+			match key:
+				"eagle":
+					s.base.skill += 7
+				"oak":
+					s.max_hp += 12
+					s.hp += 12
+				"parry":
+					s.base.defense += 5
+			Armory.refresh(s, morale)
+			return _note("%s learned %s." % [s.name, t.name])
+	return "This talent is unavailable."
+
+
+func _experience(s: Dictionary, amount: int) -> bool:
+	s.xp += amount
+	var old_level: int = s.level
+	while s.xp >= s.xp_next and s.level <= TALENTS.size():
+		s.xp -= s.xp_next
+		s.xp_next += 25
+		s.level += 1
+		s.points += 1
+		s.base.skill += 2
+		s.base.defense += 1
+		s.hp += 2
+		s.max_hp += 2
+		s.wage += 1
+	if s.level > TALENTS.size():
+		s.xp = mini(s.xp, s.xp_next)
+	Armory.refresh(s, morale)
+	return s.level != old_level
+
+
+func _repute(faction: String, amount: int) -> void:
+	reputation[faction] = clampi(reputation[faction] + amount, 0, 3)
+
+
+func _next_event() -> void:
+	if _chapter == 0:
+		event = {
+			"title":"The Stitched Purse",
+			"desc":"Beneath a dead man's shirt lies a purse with twenty-seven names stitched into the leather. A widow says the coin belongs to the valley's farmers.",
+			"options":["Return the purse   The Commons +1, +10 morale", "Keep the gold   +75 gold, −6 morale"],
+		}
+	elif _chapter == 1 and fame >= 30:
+		event = {
+			"title":"At the Crossroads",
+			"desc":"A wagon of wounded is sinking into the mire. A royal envoy urges you to ride on with a letter that could win over the smiths.",
+			"options":["Save the wounded   The Church +2, heal 25 HP", "Deliver the letter   The Crown +2, +45 gold"],
+		}
+	elif _chapter == 2 and fame >= REQUIRED_FAME:
+		event = {
+			"title":"Oaths by Firelight",
+			"desc":"Word of your deeds has reached the mountains. Two bands offer to follow your banner. A blood feud between them means only one can swear the oath.",
+			"options":["Choose the smiths   +5 armor for all", "Choose the hunters   +3 accuracy, +1 damage for all"],
+		}
+
+
+func _banner_buff(s: Dictionary) -> void:
+	if _banner == 1:
+		s.base.armor += 5
+	elif _banner == 2:
+		s.base.skill += 3
+		s.base.power += 1
+	Armory.refresh(s, morale)
+
+
+# A story beat takes priority. If one is pending, let the personal encounter
+# surface the next time the company returns to camp. At most one per battle.
+func _campfire() -> void:
+	if status != "active" or not event.is_empty():
+		return
+	if not fallen.is_empty() and not _stories.has("loss"):
+		event = {
+			"kind":"loss",
+			"title":"An Empty Place",
+			"desc":"The drinking horn passes the spot where %s once sat by the fire. The company has reclaimed the gear. What should become of the silver brooch?" % fallen[0].name,
+			"options":["Send it home   The Commons +1, +10 morale", "Sell it   +40 gold, +8 rations"],
+		}
+		return
+	if not _stories.has("wound"):
+		for s in roster:
+			if s.scars > 0:
+				event = {
+					"kind":"wound", "member":s.id,
+					"title":"The First Scar",
+					"desc":"%s wants to rejoin the ranks. The next fall could be fatal. At dawn you take up wooden swords to train together. What will you teach?" % s.name,
+					"options":["Guard the wound   +2 defense, heal 15 HP", "Strike first   +2 damage"],
+				}
+				return
+	if not _stories.has("rune"):
+		for s in roster:
+			if s.weapon_level == 3:
+				event = {
+					"kind":"rune", "member":s.id,
+					"title":"Singing Steel",
+					"desc":"In the cold ashes, %s's weapon sings. The smith wants to strike the old death rune deeper into the steel. The priest begs you to wash it away." % s.name,
+					"options":["Use holy water   The Church +2, +8 morale", "Deepen the rune   +2 damage, −8 morale"],
+				}
+				return
+
+
+func _resolve_campfire(index: int) -> String:
+	var text: String = event.options[index]
+	if event.kind == "wound":
+		var s := _member(event.member)
+		text = s.name + " · " + text
+		if index == 0:
+			s.base.defense += 2
+			s.hp = mini(s.max_hp, s.hp + 15)
+		else:
+			s.base.power += 2
+		Armory.refresh(s, morale)
+	elif event.kind == "rune":
+		var s := _member(event.member)
+		text = s.name + " · " + text
+		if index == 0:
+			_repute(CHURCH, 2)
+			_spirits(8)
+		else:
+			var steel: Dictionary = s.gear.main
+			steel.stats.power = steel.stats.get("power", 0) + 2
+			steel.desc += " A death rune hums beneath the surface."
+			_spirits(-8)
+	elif index == 0:
+		_repute(COMMONS, 1)
+		_spirits(10)
+	else:
+		gold += 40
+		food += 8
+	_stories[event.kind] = true
+	event = {}
+	_end_check()
+	return _note(text)
+
+
+func resolve(index: int) -> String:
+	if event.is_empty() or index not in [0, 1] or status != "active" or not battle.is_empty():
+		return "No decision awaits you."
+	if event.has("kind"):
+		return _resolve_campfire(index)
+	var log_entry: String = event.options[index]
+	match _chapter:
+		0:
+			if index == 0:
+				_repute(COMMONS, 1)
+				_spirits(10)
+			else:
+				gold += 75
+				_spirits(-6)
+		1:
+			if index == 0:
+				_repute(CHURCH, 2)
+				for s in roster:
+					s.hp = mini(s.hp + 25, s.max_hp)
+			else:
+				_repute(CROWN, 2)
+				gold += 45
+		2:
+			_banner = index + 1
+			for s in roster:
+				_banner_buff(s)
+	event = {}
+	_chapter += 1
+	_end_check()
+	if status == "active":
+		_next_event()
+	return _note(log_entry)
+
+
+func _valid_report(report: Dictionary) -> bool:
+	if report.get("result", "") not in ["victory", "defeat", "retreat"]:
+		return false
+	var units = report.get("party")
+	if not units is Array or units.size() != roster.size():
+		return false
+	var seen := {}
+	for u in units:
+		if not u is Dictionary or not u.has_all(["id", "hp", "kills"]):
+			return false
+		if u.id in seen or _member(u.id).is_empty():
+			return false
+		seen[u.id] = true
+	return true
+
+
+# A duplicate relic can become its local counterpart, but never displace
+# another reward or introduce a second item for the same slot.
+func _prefer_new_relics(items: Array) -> void:
+	var occupied := {}
+	for item in items:
+		occupied[item.slot] = true
+	for i in items.size():
+		var item: Dictionary = items[i]
+		if item.trophy_id < 0 or not trophies.has(item.trophy_id):
+			continue
+		var partner: int = item.trophy_id ^ 1
+		if trophies.has(partner):
+			continue
+		var replacement := Catalog._trophy(partner)
+		if not occupied.has(replacement.slot):
+			occupied.erase(item.slot)
+			occupied[replacement.slot] = true
+			items[i] = replacement
+
+
+func finish_battle(report: Dictionary) -> String:
+	if status != "active" or not event.is_empty() or not _valid_report(report):
+		return "Invalid battle report."
+	var pledge := current_oath()
+	_sworn = false
+	oath = "none"
+	_oath_member = -1
+	battle = {}
+	var mission := contract(location)
+	if not mission.available:
+		return mission.reason
+	var victory: bool = report.result == "victory"
+	var retreat: bool = report.result == "retreat"
+	last_loot = []
+	last_loot_kept = _keep_oath(pledge, report)
+	var result := ""
+	if victory:
+		_wins[location] += 1
+		gold += mission.reward
+		fame += mission.fame
+		_repute(mission.faction, 1)
+		_spirits(6)
+		result = "Victory! +%d gold and +%d renown." % [mission.reward, mission.fame]
+	elif retreat:
+		_spirits(-7)
+		result = "Retreat. −7 morale."
+	else:
+		_spirits(-15)
+		result = "Defeat. −15 morale."
+	# Resolve before removing casualties or nursing survivors back to health.
+	if pledge.key != "none":
+		if last_loot_kept:
+			oaths_kept += 1
+			gold += pledge.gold
+			fame += pledge.fame
+			result += " Oath kept! +%d gold and +%d renown." % [pledge.gold, pledge.fame]
+		else:
+			oaths_broken += 1
+			_spirits(-pledge.penalty)
+			result += " Oath broken. −%d morale." % pledge.penalty
+	# Pay the original muster, before wounds or promotion affect the payroll.
+	result += _day(0, 0)
+	_restock()
+	if victory:
+		var spoils := Catalog.loot(location, mission.difficulty, last_loot_kept, mission.seed)
+		_prefer_new_relics(spoils)
+		_issue(spoils)
+		var names: PackedStringArray = []
+		for item in spoils:
+			stash.append(item)
+			last_loot.append(item.id)
+			names.append(item.name)
+		_note("Spoils of battle · " + ", ".join(names))
+	var promoted: PackedStringArray = []
+	var survivors := []
+	var deaths := 0
+	for u in report.party:
+		var s := _member(u.id)
+		s.kills += u.kills
+		s.hp = clampi(u.hp, 0, s.max_hp)
+		if s.hp == 0:
+			if s.scars > 0:
+				deaths += 1
+				stash.append_array(s.gear.values())
+				s.gear.clear()
+				fallen.append(s)
+				result += " %s died." % s.name
+				continue
+			s.scars = 1
+			s.max_hp -= 4
+			s.hp = 6
+			result += " %s gained a scar." % s.name
+		if victory and _experience(s, 45 + 5 * mission.difficulty + u.kills * 14):
+			promoted.append(s.name)
+		survivors.append(s)
+	roster = survivors
+	if deaths > 0:
+		_spirits(-5 * deaths)
+		result += " Gear recovered."
+	_end_check()
+	if not promoted.is_empty():
+		result += " New level for %s." % ", ".join(promoted)
+	if status == "active" and victory:
+		if mission.kind == "final":
+			status = "won"
+			result = "The oath is fulfilled. The prisoners walked free at dawn."
+		else:
+			_next_event()
+	_campfire()
+	return _note(result)
+
+
+func _save_data() -> Dictionary:
+	return {
+		"version":SAVE_VERSION, "day":day, "gold":gold, "food":food, "fame":fame,
+		"morale":morale, "location":location, "roster":roster, "fallen":fallen,
+		"journal":journal, "battle":battle, "event":event, "status":status,
+		"reputation":reputation, "wins":_wins, "next_id":_next_id,
+		"chapter":_chapter, "seed":_seed, "banner":_banner, "stories":_stories,
+		"oath":oath, "oath_member":_oath_member, "sworn":_sworn,
+		"oaths_kept":oaths_kept, "oaths_broken":oaths_broken,
+		"stash":stash, "shop":shop, "next_item_id":_next_item_id,
+		"last_loot":last_loot, "last_loot_kept":last_loot_kept,
+		"discovered":discovered, "trophies":trophies,
+	}
+
+
+func _valid_save(data: Dictionary, legacy: bool = false) -> bool:
+	if data.get("version", 0) != (1 if legacy else SAVE_VERSION):
+		return false
+	var schema := _save_data()
+	for key in schema:
+		if legacy and key in INVENTORY_FIELDS:
+			continue
+		if not data.has(key) or typeof(data[key]) != typeof(schema[key]):
+			return false
+	if data.location < 0 or data.location >= sites.size() or data.wins.size() != sites.size():
+		return false
+	for victories in data.wins:
+		if not victories is int or victories < 0:
+			return false
+	if data.day < 1 or data.food < 0 or data.gold < 0 or data.fame < 0 or data.morale < 0 or data.morale > 100:
+		return false
+	if data.status not in ["active","won","lost"] or data.roster.size() > MAX_ROSTER:
+		return false
+	if data.status == "active" and data.roster.is_empty():
+		return false
+	for faction in [CROWN, COMMONS, CHURCH]:
+		if not data.reputation.get(faction) is int or data.reputation[faction] not in [0,1,2,3]:
+			return false
+	if data.chapter not in [0,1,2,3] or data.banner not in [0,1,2]:
+		return false
+	if not data.event.is_empty():
+		if not data.event.get("title") is String or not data.event.get("desc") is String:
+			return false
+		if not data.event.get("options") is Array or data.event.options.size() != 2:
+			return false
+	for line in data.journal + data.event.get("options", []):
+		if not line is String:
+			return false
+	var pattern := _original_stats(0)
+	var ids := {}
+	for s in data.roster + data.fallen:
+		if not s is Dictionary:
+			return false
+		for key in pattern:
+			if not s.has(key) or typeof(s[key]) != typeof(pattern[key]):
+				return false
+		if s.portrait < 0 or s.portrait >= PEOPLE.size() or not Combat.WEAPONS.has(s.weapon):
+			return false
+		if s.id in ids or s.id < 1 or s.id >= data.next_id:
+			return false
+		if s.hp < 0 or s.hp > s.max_hp or (s.hp == 0) != (s in data.fallen) or s.xp_next <= 0:
+			return false
+		if legacy and (s.armor_level not in [1,2,3] or s.weapon_level not in [1,2,3]):
+			return false
+		ids[s.id] = s.hp > 0
+	if data.oath not in ["none","mercy","swift","champion"]:
+		return false
+	if data.oath == "champion" and not ids.get(data.oath_member, false):
+		return false
+	if data.oath != "none" and (not data.sworn or (data.location == 5 and data.wins[5] == 0)):
+		return false
+	if data.sworn and data.battle.is_empty():
+		return false
+	if data.event.has("kind"):
+		if data.event.kind not in ["wound","loss","rune"]:
+			return false
+		if data.event.kind != "loss" and not ids.get(data.event.get("member"),false):
+			return false
+		if data.event.kind == "rune":
+			for s in data.roster:
+				if s.id == data.event.member and s.weapon_level != 3:
+					return false
+	if not data.battle.is_empty():
+		if not data.event.is_empty() or not Combat.valid_state(data.battle):
+			return false
+		var deployed := 0
+		for u in data.battle.units:
+			if u.team != 0:
+				continue
+			if not ids.get(u.party_id, false):
+				return false
+			ids[u.party_id] = false
+			deployed += 1
+		if deployed != data.roster.size():
+			return false
+	return legacy or Armory.valid_inventory(data)
+
+
+# Migrate the decoded copy without touching the running game. Legacy saves
+# stored gear upgrades as permanent stat increases. Rebuild each owned item
+# and subtract those increases once, retaining the old tactical snapshot.
+func _migrate_v1(data: Dictionary) -> bool:
+	if not _valid_save(data, true):
+		return false
+	data.version = SAVE_VERSION
+	data.stash = Catalog.reserve()
+	data.shop = Catalog.stock(data.location, data.day, data.seed)
+	data.last_loot = []
+	data.last_loot_kept = false
+	data.discovered = {}
+	data.trophies = {}
+	var items := []
+	for s in data.roster + data.fallen:
+		Armory.outfit(s, data.morale, PEOPLE[s.portrait][8])
+		for item in s.gear.values():
+			data.discovered[item.base_id] = true
+		if s.hp <= 0:
+			s.gear.clear()
+		else:
+			items.append_array(s.gear.values())
+	for item in data.stash:
+		data.discovered[item.base_id] = true
+	items.append_array(data.stash)
+	items.append_array(data.shop)
+	data.next_item_id = 1
+	for item in items:
+		item.id = data.next_item_id
+		data.next_item_id += 1
+	return true
+
+
+func save_game(path: String = SAVE_PATH) -> bool:
+	# Preserve variant types, including the board's tactical RNG state.
+	# Write next to the old save first, so interruption leaves the old one intact.
+	var temp := path + ".tmp"
+	var file := FileAccess.open(temp, FileAccess.WRITE)
+	if file == null:
+		return false
+	file.store_var(_save_data(), false)
+	file.flush()
+	var ok := file.get_error() == OK
+	file.close()
+	if not ok:
+		DirAccess.remove_absolute(temp)
+		return false
+	return DirAccess.rename_absolute(temp, path) == OK
+
+
+func load_game(path: String = SAVE_PATH) -> bool:
+	if not FileAccess.file_exists(path):
+		return false
+	var file := FileAccess.open(path, FileAccess.READ)
+	if file == null or file.get_length() < 8:
+		return false
+	var data = file.get_var(false)
+	file.close()
+	if data is Dictionary and not data.has("oath"):
+		data.merge({"oath":"none", "oath_member":-1, "sworn":false, "oaths_kept":0, "oaths_broken":0})
+	if data is Dictionary and data.get("version") == 1 and not _migrate_v1(data):
+		return false
+	if not data is Dictionary or not _valid_save(data):
+		return false
+	day = data.day
+	gold = data.gold
+	food = data.food
+	fame = data.fame
+	morale = data.morale
+	location = data.location
+	roster = data.roster
+	fallen = data.fallen
+	journal = data.journal
+	battle = data.battle
+	event = data.event
+	status = data.status
+	reputation = data.reputation
+	_wins = data.wins
+	_update_wolfscar()
+	_next_id = data.next_id
+	_chapter = data.chapter
+	_seed = data.seed
+	_banner = data.banner
+	_stories = data.stories
+	oath = data.oath
+	_oath_member = data.oath_member
+	_sworn = data.sworn
+	oaths_kept = data.oaths_kept
+	oaths_broken = data.oaths_broken
+	stash = data.stash
+	shop = data.shop
+	last_loot = data.last_loot
+	last_loot_kept = data.last_loot_kept
+	discovered = data.discovered
+	trophies = data.trophies
+	_next_item_id = data.next_item_id
+	return true

@@ -1,0 +1,723 @@
+extends RefCounted
+## Ironbound • turn-based battles on an odd-row, point-up hex grid.
+##
+## start(party, mission) copies the living party. All commands use the index
+## unit.id, never the persistent party_id. UI may read units, tiles, turn,
+## objective, round_no, log and result directly. Send only preview(...).ok
+## orders to act(). An empty result means the battle is still being fought.
+## On the enemy turn, call enemy_step() once per animation until turn == 0
+## or result != "". Read and clear events between commands. dump/restore
+## round-trip as JSON between commands; pending animation events are transient.
+
+const WIDTH := 10
+const HEIGHT := 7
+const HOLD_ROUNDS := 5
+const MAX_AP := 6
+const GEAR_STATS := ["crit", "ward", "piercing", "mend", "weight"]
+const WEAPONS := {
+	"dagger": {"attack":"Stab", "damage":8, "reach":1, "skill":"Quick thrust",
+		"desc":"A swift stab between the plates. −4 damage, +75% armor penetration."},
+	"sword": {"attack":"Slash", "damage":15, "reach":1, "skill":"Guarded strike",
+		"desc":"+12 to hit. Take guard even on a miss."},
+	"axe": {"attack":"Cleave", "damage":18, "reach":1, "skill":"Sunder armor",
+		"desc":"+6 damage. Break up to 8 extra armor. −8 to hit."},
+	"spear": {"attack":"Thrust", "damage":13, "reach":2, "skill":"Hook",
+		"desc":"+10 to hit. On a hit, the target loses 2 AP next turn."},
+	"bow": {"attack":"Shoot", "damage":12, "reach":5, "skill":"Long shot",
+		"desc":"Range 6. +18 to hit. Ignores cover."}
+}
+const GUARD_DESC := "Enemies suffer −18 to hit and −4 damage. Melee fighters counter adjacent foes who miss."
+const COST := {"attack":3, "skill":4, "guard":2}
+const ENEMY_PORTRAIT := {"sword":8, "axe":9, "bow":10, "spear":11}
+const ENEMY_NAMES := {"sword":"Raider", "axe":"Axeman", "bow":"Poacher", "spear":"Spearman"}
+const MAPS := [
+	# c = cover, h = high ground, m = mud, r = impassable rock.
+	["....hh....","..c....c..","...r..m...","....mm....","...m..r...","..c....c..","....hh...."],
+	["....cc....","...hh.r...","....mc....","...c..c...","....cm....","...r.hh...","....cc...."],
+	["....rm....","...c.mm...","...h..h...","....cc....","...h..h...","...mm.c...","....mr...."],
+	["...m..m...","..h.cr.h..","....m.....","...c..c...",".....m....","..h.rc.h..","...m..m..."],
+]
+# The quarries offer commanding high ground, coastal paths flood and the
+# mountain gate forces an approach between rows of sharpened stakes.
+const LOCAL_MAPS := {
+	1:["...hh.r...","...r.c....","...h..h...","....rr....","...h..h...","....c.r...","...r.hh..."],
+	4:["..mm..mm..","...m..c...","....cc....","...m..m...","....hh....","...c..m...","...r..r..."],
+	5:["....rr....","...c..c...","....h.....","...r..r...",".....h....","...c..c...","....rr...."],
+}
+const TERRAIN := {".":"plain", "h":"high", "m":"mud", "c":"cover", "r":"rock"}
+const DIRECTIONS := [
+	[Vector2i(-1, 0), Vector2i(1, 0), Vector2i(-1, -1), Vector2i(0, -1), Vector2i(-1, 1), Vector2i(0, 1)],
+	[Vector2i(-1, 0), Vector2i(1, 0), Vector2i(0, -1), Vector2i(1, -1), Vector2i(0, 1), Vector2i(1, 1)]
+]
+
+var units: Array[Dictionary] = []
+var tiles: Dictionary = {}
+var events: Array[Dictionary] = []
+var log: Array[String] = []
+var turn := 0
+var round_no := 1
+var result := ""
+var objective := ""
+var kind := "hunt"
+var _rng := RandomNumberGenerator.new()
+
+
+func start(party: Array, mission: Dictionary, seed_value: int = 0) -> void:
+	units.clear()
+	tiles.clear()
+	events.clear()
+	log.clear()
+	round_no = 1
+	turn = 0
+	result = ""
+	kind = mission.get("kind", "hunt")
+	_rng.seed = seed_value if seed_value != 0 else int(mission.get("seed", 1))
+	var terrain: Array = MAPS[_rng.randi_range(0, MAPS.size() - 1)]
+	var site := int(mission.get("site",-1))
+	if LOCAL_MAPS.has(site): terrain = LOCAL_MAPS[site]
+	for y in HEIGHT:
+		for x in WIDTH:
+			tiles[Vector2i(x, y)] = TERRAIN[terrain[y][x]]
+
+	match kind:
+		"raid": objective = "Slay the chieftain"
+		"hold": objective = "Hold for %d rounds or defeat all foes" % HOLD_ROUNDS
+		_: objective = "Defeat all enemies"
+	_note(objective + ".")
+	for member in party:
+		if member.hp > 0 and units.size() < 6:
+			_spawn(member, 0)
+	var difficulty := clampi(int(mission.get("difficulty", 1)), 1, 5)
+	var weapons := ["sword", "axe", "bow", "spear", "axe", "bow"]
+	# Different lines of battle, but the first opponent is always a swordsman.
+	if _rng.randi_range(0, 1) == 1:
+		weapons[1] = "spear"
+		weapons[3] = "axe"
+	for i in mini(6, difficulty + 2):
+		var weapon: String = weapons[i]
+		var leader := i == 0 and kind in ["raid", "final"]
+		var hp := 22 + 6 * difficulty + (12 if leader else 0)
+		var armor := 4 * difficulty + (8 if leader else 0)
+		if weapon == "bow":
+			hp -= 5
+			armor = maxi(0, armor - 6)
+		_spawn({
+			"name": ("Jarl" if kind == "final" else "Chieftain") if leader else ENEMY_NAMES[weapon], "leader":leader,
+			"weapon":weapon, "portrait":ENEMY_PORTRAIT[weapon], "level":difficulty,
+			"hp":hp, "max_hp":hp, "armor":armor, "skill":51 + difficulty * 5,
+			"defense":2 + difficulty * 2, "power":difficulty - 1 + (3 if leader else 0),
+			"morale":43 + difficulty * 6,
+		}, 1)
+	_check_end()
+
+
+func _spawn(data: Dictionary, team: int) -> void:
+	var weapon: String = data.get("weapon", "dagger")
+	if weapon.is_empty():
+		weapon = "dagger"
+	var rear := weapon == "bow"
+	var rank := 0
+	for friend in units:
+		if friend.team == team and (friend.weapon == "bow") == rear:
+			rank += 1
+	var x := 1 if rear else 2
+	var y: int = [3, 2, 4, 1, 5, 0, 6][rank]
+	var pos := Vector2i(x if team == 0 else WIDTH - 1 - x, y)
+	if kind == "raid" and team == 1 and data.get("leader", false):
+		pos = Vector2i(WIDTH - 1, 3)
+	var capacity := clampi(int(data.get("max_ap", MAX_AP)), 4, MAX_AP)
+	var unit := {
+		"id":units.size(), "party_id":int(data.get("id", -1)), "name":str(data.name),
+		"pos":pos, "team":team, "alive":true, "leader":bool(data.get("leader", false)),
+		"weapon":weapon, "level":int(data.get("level", 1)), "portrait":int(data.portrait),
+		"hp":int(data.hp), "max_hp":int(data.max_hp), "armor":int(data.armor),
+		"max_armor":int(data.armor), "skill":int(data.skill), "defense":int(data.defense),
+		"power":int(data.power), "morale":int(data.morale), "traits":data.get("traits", []).duplicate(),
+		"ap":capacity, "max_ap":capacity, "guard":false, "snared":false, "kills":0,
+	}
+	_copy_gear(unit, data)
+	units.append(unit)
+
+
+# Campaign attributes already include equipment. Freeze only the remaining
+# combat effects here so a resumed battle never depends on a live inventory.
+func _copy_gear(unit: Dictionary, data: Dictionary) -> void:
+	var fallback: String = "Belt knife" if unit.weapon == "dagger" else unit.weapon.capitalize()
+	unit.weapon_name = data.get("weapon_name", fallback)
+	for key in GEAR_STATS:
+		unit[key] = maxi(0, int(data.get(key, 0)))
+	unit.crit = mini(unit.crit, 100)
+	unit.piercing = mini(unit.piercing, 100)
+	unit.mend = mini(unit.mend, unit.max_hp)
+
+
+func penetration(actor: Dictionary, special: bool = false) -> int:
+	var bonus := 50 if "pierce" in actor.traits else 0
+	if special and actor.weapon == "dagger":
+		bonus += 75
+	return mini(100, actor.piercing + bonus)
+
+
+func order_cost(id: int, key: String) -> int:
+	if key == "skill" and units[id].weapon == "dagger":
+		return 2
+	return COST[key]
+
+
+func unit_at(p: Vector2i) -> int:
+	for unit in units:
+		if unit.alive and unit.pos == p:
+			return unit.id
+	return -1
+
+
+func neighbors(p: Vector2i) -> Array[Vector2i]:
+	var cells: Array[Vector2i] = []
+	for offset in DIRECTIONS[p.y & 1]:
+		if tiles.has(p + offset):
+			cells.append(p + offset)
+	return cells
+
+
+func _cube(p: Vector2i) -> Vector3i:
+	var x := p.x - (p.y >> 1)
+	return Vector3i(x, -x - p.y, p.y)
+
+
+func distance(a: Vector2i, b: Vector2i) -> int:
+	var d := (_cube(a) - _cube(b)).abs()
+	return maxi(d.x, maxi(d.y, d.z))
+
+
+# Nudge ties consistently when a shot runs exactly along a hex edge.
+func _clear_line(a: Vector2i, b: Vector2i) -> bool:
+	var n := distance(a, b)
+	for i in range(1, n):
+		var v := Vector3(_cube(a)).lerp(Vector3(_cube(b)), i / float(n)) + Vector3(0.0001, 0.0001, -0.0002)
+		var r := v.round()
+		var d := (v - r).abs()
+		if d.x > d.y and d.x > d.z:
+			r.x = -r.y - r.z
+		elif d.z > d.y:
+			r.z = -r.x - r.y
+		var p := Vector2i(int(r.x) + (int(r.z) >> 1), int(r.z))
+		if tiles.get(p) == "rock":
+			return false
+	return true
+
+
+func _can_act(id: int) -> bool:
+	return result == "" and id >= 0 and id < units.size() and units[id].team == turn and units[id].alive
+
+
+func _adjacent_to(p: Vector2i, team: int, exclude: int = -1) -> bool:
+	for unit in units:
+		if unit.team == team and unit.id != exclude and unit.alive and distance(unit.pos, p) == 1:
+			return true
+	return false
+
+
+# Dijkstra within this unit's AP budget. Leaving a threatened hex costs
+# extra. A different, longer path can therefore be cheaper than a straight one.
+func reachable(id: int, previous: Dictionary = {}) -> Dictionary:
+	previous.clear()
+	if not _can_act(id) or units[id].ap < 2:
+		return {}
+	var actor := units[id]
+	var start_pos: Vector2i = actor.pos
+	var frontier: Array[Vector2i] = [start_pos]
+	var costs := {start_pos:0}
+	var swift: bool = "stride" in actor.traits
+	while not frontier.is_empty():
+		var current := frontier[0]
+		for cell in frontier:
+			if costs[cell] < costs[current]:
+				current = cell
+		frontier.erase(current)
+		var leave := 1 if not swift and _adjacent_to(current, 1 - actor.team) else 0
+		for to in neighbors(current):
+			if tiles[to] == "rock" or unit_at(to) >= 0:
+				continue
+			var rough: bool = tiles[to] == "mud" or (tiles[to] == "high" and tiles[current] != "high")
+			var cost := int(costs[current]) + leave + (3 if rough and not swift else 2)
+			if cost > actor.ap or cost >= costs.get(to, MAX_AP + 1):
+				continue
+			previous[to] = current
+			costs[to] = cost
+			if not frontier.has(to):
+				frontier.append(to)
+	costs.erase(start_pos)
+	return costs
+
+
+func path_to(id: int, p: Vector2i) -> Array[Vector2i]:
+	var previous := {}
+	var path: Array[Vector2i] = []
+	if not reachable(id, previous).has(p):
+		return path
+	path.append(p)
+	while previous.has(p):
+		p = previous[p]
+		path.push_front(p)
+	return path
+
+
+func actions(id: int) -> Array[Dictionary]:
+	var orders: Array[Dictionary] = []
+	if id < 0 or id >= units.size():
+		return orders
+	var actor := units[id]
+	var spec: Dictionary = WEAPONS[actor.weapon]
+	for key in ["attack", "skill", "guard"]:
+		var label := "Guard"
+		var desc := GUARD_DESC
+		if key != "guard":
+			label = spec[key]
+			desc = spec.desc if key == "skill" else "Damage %d · Range %d" % [spec.damage + actor.power, spec.reach]
+		var cost := order_cost(id, key)
+		var enabled: bool = _can_act(id) and actor.ap >= cost and not (key == "guard" and actor.guard)
+		orders.append({"key":key, "name":label, "desc":desc, "cost":cost, "enabled":enabled})
+	return orders
+
+
+func _invalid(reason: String, cost: int = 0) -> Dictionary:
+	return {"ok":false, "reason":reason, "chance":0, "damage":0, "cost":cost, "desc":reason}
+
+
+func preview(id: int, key: String, p: Vector2i) -> Dictionary:
+	if not _can_act(id):
+		return _invalid("This fighter cannot act now.")
+	var actor := units[id]
+	if not tiles.has(p) or tiles[p] == "rock":
+		return _invalid("Impassable.")
+	if key == "move":
+		if unit_at(p) >= 0:
+			return _invalid("That hex is occupied.")
+		var cost: int = reachable(id).get(p, -1)
+		if cost == -1:
+			return _invalid("Out of range.")
+		return {"ok":true, "reason":"", "chance":100, "damage":0, "cost":cost, "desc":"Move · %d AP" % cost}
+	if not COST.has(key):
+		return _invalid("Unknown order.")
+	var ap_cost := order_cost(id, key)
+	if actor.ap < ap_cost:
+		return _invalid("Not enough AP.", ap_cost)
+	if key == "guard":
+		if p != actor.pos or actor.guard:
+			return _invalid("Choose an ally who is not already guarding.", ap_cost)
+		return {"ok":true, "reason":"", "chance":100, "damage":0, "cost":ap_cost, "desc":GUARD_DESC}
+	var target := unit_at(p)
+	if target < 0 or units[target].team == actor.team:
+		return _invalid("Select an enemy.", ap_cost)
+	return _attack_stats(actor, units[target], actor.pos, key)
+
+
+# Preview and execution share every roll modifier and armor calculation.
+func _attack_stats(actor: Dictionary, target: Dictionary, origin: Vector2i, key: String) -> Dictionary:
+	var spec: Dictionary = WEAPONS[actor.weapon]
+	var special := key == "skill"
+	var bow: bool = actor.weapon == "bow"
+	var reach: int = spec.reach + (1 if bow and special else 0)
+	var ap_cost := order_cost(actor.id, key)
+	var dist := distance(origin, target.pos)
+	if dist > reach:
+		return _invalid("Out of range (max %d)." % reach, ap_cost)
+	if dist > 1 and not _clear_line(origin, target.pos):
+		return _invalid("Rocks block the line of sight.", ap_cost)
+	var chance: int = actor.skill - target.defense
+	var damage: int = spec.damage + actor.power
+	var notes: Array[String] = []
+	if tiles[origin] == "high" and tiles[target.pos] != "high":
+		chance += 10
+		notes.append("High ground +10")
+	if bow:
+		if _adjacent_to(origin, target.team):
+			chance -= 25
+			notes.append("Engaged −25")
+		if tiles[target.pos] == "cover" and not special:
+			chance -= 20
+			notes.append("Cover −20")
+	elif _adjacent_to(target.pos, actor.team, actor.id):
+		chance += 12
+		damage += 3
+		notes.append("Flanking +12")
+	if actor.morale >= 75:
+		chance += 5
+		notes.append("Morale +5")
+	elif actor.morale < 35:
+		chance -= 12
+		damage -= 2
+		notes.append("Fear −12")
+	if target.guard:
+		chance -= 18
+		notes.append("Guard −18")
+	if special:
+		var mod: int = {"sword":12, "axe":-8, "bow":18, "spear":10, "dagger":0}[actor.weapon]
+		chance += mod
+		if mod:
+			notes.append("%s %+d" % [spec.skill, mod])
+		if actor.weapon == "axe":
+			damage += 6
+		elif actor.weapon == "dagger":
+			damage -= 4
+	var stats := _outcomes(actor, target, damage, special)
+	stats.ok = true
+	stats.reason = ""
+	stats.chance = clampi(chance, 10, 95)
+	stats.cost = ap_cost
+	if stats.piercing and target.armor:
+		notes.append("Pierce %d%%" % stats.piercing)
+	if stats.ward:
+		notes.append("Ward −%d" % stats.ward)
+	stats.desc = " · ".join(notes) if notes else "Direct attack"
+	return stats
+
+
+# Critical damage is calculated before Guard and Ward. The latter also
+# protects against counterstrikes and attacks that bypass the armor pool.
+func _outcomes(actor: Dictionary, target: Dictionary, base: int, special: bool) -> Dictionary:
+	var pierce := penetration(actor, special)
+	var shred := mini(8, target.armor) if special and actor.weapon == "axe" else 0
+	var stats := _damage_split(target, base, pierce, shred)
+	stats.crit = actor.crit
+	if actor.crit:
+		stats.critical = _damage_split(target, base + (base >> 1), pierce, shred)
+	return stats
+
+
+func _damage_split(target: Dictionary, base: int, pierce: int, shred: int) -> Dictionary:
+	var damage := maxi(1, base - (4 if target.guard else 0))
+	var ward := mini(target.ward, damage - 1)
+	damage -= ward
+	var bypass := floori(damage * pierce / 100.0)
+	var absorbed := mini(damage - bypass, target.armor - shred)
+	var hp_loss := mini(target.hp, damage - absorbed)
+	var armor_loss := shred + absorbed
+	return {
+		"damage":hp_loss + armor_loss, "hp_loss":hp_loss, "armor_loss":armor_loss,
+		"ward":ward, "piercing":pierce, "bypass":mini(hp_loss, mini(damage, target.armor - shred) - absorbed),
+	}
+
+
+func act(id: int, key: String, p: Vector2i) -> bool:
+	var order := preview(id, key, p)
+	if not order.ok:
+		return false
+	var actor := units[id]
+	if key == "move":
+		events.append({"type":"move", "id":id, "from":actor.pos, "to":p, "path":path_to(id, p)})
+		actor.pos = p
+	elif key == "guard":
+		_guard(actor)
+	else:
+		_attack(actor, units[unit_at(p)], order, key == "skill")
+	actor.ap = maxi(0, actor.ap - order.cost)
+	_check_end()
+	return true
+
+
+func _guard(actor: Dictionary) -> void:
+	if actor.guard:
+		return
+	actor.guard = true
+	events.append({"type":"guard", "id":actor.id, "to":actor.pos})
+	_note("%s stands guard." % actor.name)
+
+
+func _attack(actor: Dictionary, target: Dictionary, order: Dictionary, special: bool) -> void:
+	if _rng.randi_range(1, 100) <= order.chance:
+		_hit(actor, target, order, special)
+		if special and actor.weapon == "spear" and target.alive:
+			target.snared = true
+			_note("%s is hooked and loses 2 AP next turn." % target.name)
+	else:
+		_strike_event(actor, target, 0, 0, special)
+		_note("%s misses %s." % [actor.name, target.name])
+		if target.guard and target.weapon != "bow" and distance(target.pos, actor.pos) == 1:
+			var riposte := _outcomes(target, actor, 7 + target.power, false)
+			_hit(target, actor, riposte, false, true)
+	if special and actor.weapon == "sword" and actor.alive:
+		_guard(actor)
+
+
+func _strike_event(actor: Dictionary, target: Dictionary, damage: int, armor: int, special: bool, critical: bool = false) -> void:
+	events.append({
+		"type":"hit" if damage + armor > 0 else "miss", "id":actor.id, "target":target.id,
+		"from":actor.pos, "to":target.pos, "damage":damage, "armor":armor,
+		"value":damage + armor, "skill":special, "critical":critical
+	})
+
+
+func _hit(actor: Dictionary, target: Dictionary, outcomes: Dictionary, special: bool, counter: bool = false) -> void:
+	# No extra RNG draw for unequipped fighters or legacy saves.
+	var critical: bool = outcomes.crit > 0 and _rng.randi_range(1, 100) <= outcomes.crit
+	var hit: Dictionary = outcomes.critical if critical else outcomes
+	var damage: int = hit.hp_loss
+	var armor: int = hit.armor_loss
+	target.hp -= damage
+	target.armor -= armor
+	_strike_event(actor, target, damage, armor, special, critical)
+	var verb := "counters" if counter else "hits"
+	if hit.ward:
+		_note("%s’s ward absorbs %d damage." % [target.name, hit.ward])
+	if hit.bypass:
+		_note("%d damage bypasses %s’s armor." % [hit.bypass, target.name])
+	var impact := "Critical! " if critical else ""
+	_note(impact + "%s %s %s for %d." % [actor.name, verb, target.name, damage + armor])
+	if target.hp > 0:
+		if damage > 0:
+			target.morale = maxi(0, target.morale - 6)
+		return
+	target.alive = false
+	target.ap = 0
+	target.guard = false
+	actor.kills += 1
+	actor.morale = mini(100, actor.morale + 10)
+	events.append({"type":"death", "id":target.id, "to":target.pos})
+	_note("%s falls." % target.name)
+	for unit in units:
+		if not unit.alive:
+			continue
+		if unit.team == target.team:
+			unit.morale = maxi(0, unit.morale - 16)
+		elif "rally" in actor.traits:
+			unit.morale = mini(100, unit.morale + 12)
+
+
+func _note(msg: String) -> void:
+	log.append(msg)
+	if log.size() > 80:
+		log.pop_front()
+
+
+func _check_end() -> void:
+	var friends := 0
+	var foes := 0
+	var leader_alive := false
+	for unit in units:
+		if not unit.alive:
+			continue
+		if unit.team == 0:
+			friends += 1
+		else:
+			foes += 1
+			leader_alive = leader_alive or unit.leader
+	if friends == 0:
+		_finish("defeat")
+	elif foes == 0 or (kind == "raid" and not leader_alive):
+		_finish("victory")
+
+
+func _finish(outcome: String) -> void:
+	result = outcome
+	turn = 0
+	events.append({"type":"end", "result":outcome})
+
+
+func retreat() -> void:
+	if result == "" and turn == 0:
+		_finish("retreat")
+
+
+func _begin(team: int) -> void:
+	turn = team
+	for unit in units:
+		if team == 0 and unit.alive and unit.mend > 0 and unit.hp < unit.max_hp:
+			var heal := mini(unit.mend, unit.max_hp - unit.hp)
+			unit.hp += heal
+			_note("%s recovers %d health." % [unit.name, heal])
+			events.append({"type":"heal", "id":unit.id, "to":unit.pos, "value":heal})
+		if unit.team == team and unit.alive:
+			unit.guard = false
+			unit.ap = unit.max_ap - (2 if unit.snared else 0)
+			unit.snared = false
+
+
+func end_turn() -> void:
+	if turn == 0 and result == "":
+		_begin(1)
+
+
+# The enemy previews the same legal orders as the player. It can plan an
+# approach + attack but doesn't see future rolls. Keep each step animatable.
+func enemy_step() -> void:
+	if result != "" or turn != 1:
+		return
+	for actor in units:
+		if not _can_act(actor.id) or actor.ap < 2:
+			continue
+		var choice := _choose_order(actor)
+		if not choice.is_empty() and act(actor.id, choice.key, choice.pos):
+			return
+		actor.ap = 0
+	if kind == "hold" and round_no >= HOLD_ROUNDS:
+		_finish("victory")
+		return
+	round_no += 1
+	_begin(0)
+	events.append({"type":"round", "value":round_no})
+
+
+func _choose_order(actor: Dictionary) -> Dictionary:
+	# In a raid the chieftain sends his escort into the breach first.
+	# Reaching him quickly with a flanking party can still end the fight.
+	if kind == "raid" and actor.leader and round_no == 1 and not _adjacent_to(actor.pos, 0):
+		return {} if actor.guard else {"key":"guard", "pos":actor.pos}
+	var moves := reachable(actor.id)
+	moves[actor.pos] = 0
+	var best := {}
+	var best_score := -INF
+	var advance := actor.pos as Vector2i
+	var advance_score := -INF
+	for pos in moves:
+		var after: int = actor.ap - moves[pos]
+		var advantage := 0.0
+		if tiles[pos] in ["high", "cover"]:
+			advantage += 2.0
+		for target in units:
+			if not target.alive or target.team == actor.team:
+				continue
+			var dist := distance(pos, target.pos)
+			var progress := advantage - dist * 6.0 - float(moves[pos]) * 0.2
+			if progress > advance_score:
+				advance_score = progress
+				advance = pos
+			for key in ["attack", "skill"]:
+				if after < order_cost(actor.id, key):
+					continue
+				var stats := _attack_stats(actor, target, pos, key)
+				if not stats.ok:
+					continue
+				var utility: float = stats.damage + (30.0 if stats.hp_loss == target.hp else 0.0)
+				if stats.crit:
+					var crit_utility: float = stats.critical.damage + (30.0 if stats.critical.hp_loss == target.hp else 0.0)
+					utility = lerpf(utility, crit_utility, stats.crit / 100.0)
+				var score: float = utility * stats.chance / 100.0 + advantage
+				if key == "attack" and after >= 6:
+					score += 9.0
+				if key == "skill" and actor.weapon == "spear" and not target.snared:
+					score += 3.0
+				if score > best_score:
+					best_score = score
+					best = {"key":key if pos == actor.pos else "move", "pos":target.pos if pos == actor.pos else pos}
+	if not best.is_empty():
+		return best
+	if advance != actor.pos and not _adjacent_to(actor.pos, 1 - actor.team):
+		return {"key":"move", "pos":advance}
+	if not actor.guard:
+		return {"key":"guard", "pos":actor.pos}
+	return {}
+
+
+func report() -> Dictionary:
+	var party := []
+	for unit in units:
+		if unit.team == 0:
+			party.append({"id":unit.party_id, "hp":unit.hp, "kills":unit.kills})
+	return {"result":result, "rounds":round_no, "party":party}
+
+
+func dump() -> Dictionary:
+	var grid := []
+	for y in HEIGHT:
+		for x in WIDTH:
+			grid.append(tiles[Vector2i(x, y)])
+	var roster := units.duplicate(true)
+	for unit in roster:
+		unit.pos = [unit.pos.x, unit.pos.y]
+	return {
+		"kind":kind, "round_no":round_no, "turn":turn, "result":result, "objective":objective,
+		"rng":str(_rng.state), "units":roster, "tiles":grid, "log":log.duplicate(),
+	}
+
+
+## Reject incomplete or out-of-bounds saves before mutating the current battle.
+## JSON round-trips integers as floats while FileAccess.store_var preserves them.
+static func valid_state(data: Dictionary) -> bool:
+	for field in ["kind", "objective", "result", "rng"]:
+		if not data.get(field) is String:
+			return false
+	for field in ["tiles", "units", "log"]:
+		if not data.get(field) is Array:
+			return false
+	if data.kind not in ["hunt", "raid", "hold", "final"] or not data.rng.is_valid_int():
+		return false
+	if data.result not in ["", "victory", "defeat", "retreat"]:
+		return false
+	if not _whole(data.get("turn")) or int(data.turn) not in [0, 1]:
+		return false
+	if not _whole(data.get("round_no")) or data.round_no < 1:
+		return false
+	if data.tiles.size() != WIDTH * HEIGHT or data.units.is_empty() or data.units.size() > 12:
+		return false
+	var allowed := TERRAIN.values()
+	for tile in data.tiles:
+		if tile not in allowed:
+			return false
+	for text in data.log:
+		if not text is String:
+			return false
+	var occupied := {}
+	for i in data.units.size():
+		var u = data.units[i]
+		if not u is Dictionary or not u.get("name") is String or not WEAPONS.has(u.get("weapon")):
+			return false
+		for field in ["alive", "leader", "guard", "snared"]:
+			if not u.get(field) is bool:
+				return false
+		for field in ["id", "party_id", "team", "level", "portrait", "hp", "max_hp", "armor",
+				"max_armor", "skill", "defense", "power", "morale", "ap", "max_ap", "kills"]:
+			if not _whole(u.get(field)):
+				return false
+		if int(u.id) != i or int(u.team) not in [0, 1] or u.portrait < 0 or u.portrait >= 12:
+			return false
+		if u.alive != (u.hp > 0) or u.hp < 0 or u.hp > u.max_hp or u.armor < 0 or u.armor > u.max_armor:
+			return false
+		if u.ap < 0 or u.ap > u.max_ap or u.max_ap < 4 or u.max_ap > MAX_AP or not u.get("traits") is Array:
+			return false
+		for key in GEAR_STATS:
+			if key in u and (not _whole(u[key]) or u[key] < 0):
+				return false
+		if not u.get("weapon_name", "") is String:
+			return false
+		if not u.get("pos") is Array or u.pos.size() != 2 or not _whole(u.pos[0]) or not _whole(u.pos[1]):
+			return false
+		var p := Vector2i(int(u.pos[0]), int(u.pos[1]))
+		if p.x < 0 or p.y < 0 or p.x >= WIDTH or p.y >= HEIGHT or data.tiles[p.y * WIDTH + p.x] == "rock":
+			return false
+		if u.alive:
+			if occupied.has(p):
+				return false
+			occupied[p] = true
+	return true
+
+
+static func _whole(value: Variant) -> bool:
+	return value is int or (value is float and is_finite(value) and floorf(value) == value)
+
+
+func restore(data: Dictionary) -> bool:
+	if not valid_state(data):
+		return false
+	kind = data.kind
+	round_no = int(data.round_no)
+	turn = int(data.turn)
+	result = data.result
+	objective = data.objective
+	_rng.state = int(data.rng)
+	events.clear()
+	log.assign(data.log)
+	units.clear()
+	for source in data.units:
+		var unit: Dictionary = source.duplicate(true)
+		unit.pos = Vector2i(int(source.pos[0]), int(source.pos[1]))
+		for key in unit:
+			if typeof(unit[key]) == TYPE_FLOAT:
+				unit[key] = int(unit[key])
+		_copy_gear(unit, unit)
+		units.append(unit)
+	tiles.clear()
+	for y in HEIGHT:
+		for x in WIDTH:
+			tiles[Vector2i(x, y)] = data.tiles[y * WIDTH + x]
+	return true

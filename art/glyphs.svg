@@ -1,0 +1,42 @@
+<svg width="1024" height="512" viewBox="0 0 256 128" xmlns="http://www.w3.org/2000/svg">
+<defs>
+<linearGradient id="metal" x2=".3" y2="1"><stop stop-color="#fff0b7"/><stop offset=".5" stop-color="#ebc17b"/><stop offset="1" stop-color="#ac783c"/></linearGradient>
+</defs>
+<g fill="url(#metal)" stroke="#21170f" stroke-width=".8" stroke-linejoin="round">
+<!-- coin, bread, morale, banner, sun, sword, bow, spear -->
+<g><ellipse cx="10" cy="22" rx="9" ry="4"/><ellipse cx="10" cy="18" rx="9" ry="4"/><ellipse cx="10" cy="14" rx="9" ry="4"/><ellipse cx="10" cy="10" rx="9" ry="4"/><circle cx="21" cy="18" r="10"/><circle cx="21" cy="18" r="7.5" fill="none"/><path d="M21 13l3 5-3 5-3-5z"/></g>
+<g transform="translate(32)"><path d="M2 22C1 14 15 1 25 4q7 3 4 10Q18 29 7 28z"/><path fill="#7a482b" d="M6 13q6-1 8 7l-7-5zm6-5q6-1 8 7l-7-5zm6-3q6-1 7 6l-6-4z"/><path d="M4 25q15-1 26-16v5Q18 29 7 28z"/></g>
+<g transform="translate(64)"><path d="M12 29Q0 22 4 10q1 6 5 7Q5 7 18 1q-2 7 5 12l2-6q8 18-6 22l1-6-3-7q0 5-5 8z"/></g>
+<g transform="translate(96)"><path d="M5 3l2-2 2 2-1 28H6zM9 5q5-4 12 0l9-1-6 6 6 6q-6 3-12 0l-9 1z"/></g>
+<g transform="translate(128 0)"><path d="M16 0l3 9 8-4-4 8 9 3-9 3 4 8-8-4-3 9-3-9-8 4 4-8-9-3 9-3-4-8 8 4z"/><circle cx="16" cy="16" r="7"/></g>
+<g id="sword" transform="translate(160 0)"><path d="M24 3l6-1-2 6L12 23l-4-4z"/><path d="M29 3L11 21M5 15l12 12" fill="none"/><path d="M3 16l2-2 13 13-2 2-6-5-5 6-3-3 6-6z"/></g>
+<g id="bow" transform="translate(192 0)"><path d="M3 5q17 1 24 24l1-23z" fill="none" stroke="#ecc57b" stroke-width="1.6"/><path d="M2 2Q26 5 29 31l-3-4Q20 10 6 6zM23 3l8-2-2 8-2-2L6 28l-4 2 2-4L25 5z"/></g>
+<g transform="translate(224 0)"><path d="M1 29L21 9l2 2L3 31zM16 11l5-6 10-4-4 10-6 5z"/></g>
+<!-- axe shield blades heart star book plus menu -->
+<g transform="translate(0 32)"><path d="M2 27L25 3l3 3L5 31zm11-12-4-1 1-7 6-6 4 6L12 15zm5 3 8-8 5 3q0 9-10 11z"/></g>
+<g transform="translate(32 32)"><path d="M2 6l14-5 14 5q0 19-14 25Q2 25 2 6z"/><path fill="#473522" d="M5 8l11-4 11 4q0 13-11 19Q5 21 5 8z"/><path d="M16 6l9 3q-1 12-9 16z"/></g>
+<g transform="translate(64 32)"><path d="M2 2l6 1 15 17-3 3L3 8zM24 20l4-4 2 2-5 5 5 4-3 3-5-5-4 5-2-2z"/><path d="M30 2l-6 1L9 20l3 3L29 8zM8 20l-4-4-2 2 5 5-5 4 3 3 5-5 4 5 2-2z"/></g>
+<g transform="translate(96 32)"><path d="M16 29Q0 17 2 10Q5 0 16 7Q27 0 30 10q2 7-14 19"/></g>
+<g transform="translate(128 32)"><path d="M16 1l4 11 11 4-11 4-4 11-4-11-11-4 11-4zM5 4l7 3-5 4zm22 0-2 7-5-4zM5 28l2-7 5 4zm22 0-7-3 5-4z"/></g>
+<g transform="translate(160 32)"><path d="M1 6l14 4v19L1 25zm30 0-14 4v19l14-4z"/><path d="M4 3l11 3v20L4 22zm24 0-11 3v20l11-4z"/></g>
+<g transform="translate(192 32)"><path d="M14 4h4v10h10v4H18v10h-4V18H4v-4h10z"/></g>
+<g transform="translate(224 32)"><path d="M3 6h26v3H3zm0 9h26v3H3zm0 9h26v3H3z"/></g>
+<!-- lock pin crown tent cross speaker mute quill -->
+<g transform="translate(0 64)"><path fill-rule="evenodd" d="M6 13V9Q6 1 16 1T26 9v4h2v16H4V13zm4 0h12V9Q22 5 16 5t-6 4zm5 12 2 0 1-7-2-2-2 2z"/></g>
+<g transform="translate(32 64)"><path fill-rule="evenodd" d="M16 31Q4 17 4 12a12 11 0 1 1 24 0q0 5-12 19zm0-13a6 6 0 1 0 0-12a6 6 0 1 0 0 12"/></g>
+<g transform="translate(64 64)"><path d="M2 6l8 8 6-12 6 12 8-8-4 16H6zM6 24h20v3H6z"/></g>
+<g transform="translate(96 64)"><path d="M1 26L17 2l2 1L6 26zm8 0 5-11 2 11zm6-14 4-6 12 20H18z"/></g>
+<g transform="translate(128 64)"><path d="M4 6l2-2 10 10L26 4l2 2-10 10 10 10-2 2-10-10L6 28l-2-2 10-10z"/></g>
+<g transform="translate(160 64)"><path d="M2 11h6l9-8v26l-9-8H2z"/><path d="M20 10q6 6 0 12m4-17q11 11 0 22" stroke="#dbb378" stroke-width="2" fill="none"/></g>
+<g transform="translate(192 64)"><path d="M2 11h6l9-8v26l-9-8H2zM20 12l2-2 3 4 4-4 2 2-4 4 4 4-2 2-4-4-3 4-2-2 3-4z"/></g>
+<g transform="translate(224 64)"><path d="M3 30l6-10 1-9 2 3 2-7 15-6-3 12-8 3 4 1-11 5-6 9z"/></g>
+<!-- arrow boot satchel rocky high mud cover skull -->
+<g transform="translate(0 96)"><path d="M2 14h20l-7-8 3-2 13 12-13 12-3-2 7-8H2z"/></g>
+<g transform="translate(32 96)"><path d="M3 4l17-2-1 15 4 5 7 3v3H5l1-11zM4 1h17v5H4z"/></g>
+<g transform="translate(64 96)"><path d="M13 6L9 1l7 1 6-1-3 5zM4 20L12 8h8l8 12-1 6-4 3H9l-4-3z"/></g>
+<g transform="translate(96 96)"><path d="M1 23l6-12 7 1 1-5 7-3 8 20zM5 24l9-9 4 8-2 5H7z"/></g>
+<g transform="translate(128 96)"><path d="M1 26L16 3l8 13 2-2 5 12H17l-3-10-2 3-2-1-4 8zm13-12 5-2-3-5z"/></g>
+<g transform="translate(160 96)"><path d="M3 8l9 2 9-3 9 1-9 4-9 2zm27 8-9 4-9 2-9-6 9 2 9-3zM2 24l10 1 9-2 9 1-9 4-9 1z"/></g>
+<g transform="translate(192 96)"><path d="M3 6h6v4h4V6h6v4h4V6h6v7H3zm0 8h12v5H3zm14 0h12v5H17zM3 20h6v6H3zm8 0h10v6H11zm12 0h6v6h-6z"/></g>
+<g transform="translate(224 96)"><path fill-rule="evenodd" d="M6 21Q0 1 16 2q16-1 10 19l-5 2-1 6h-8l-1-6zm7-4-6-4v5zm6 0 6 1v-5zm-3 2-2 4h4z"/></g>
+</g></svg>

@@ -190,9 +190,16 @@ const GEAR_PAGES := [
 	preload("res://art/gear_168.png"), preload("res://art/gear_192.png")
 ]
 
+const Fitted = preload("res://fitted.gd")
+
 func gear_art(item:Dictionary, r:Rect2, mod:=Color.WHITE):
 	var idx:int = item.get("base_id",item.icon)
 	if item.get("trophy_id",-1)>=0: idx = item.trophy_id+200
+	var piece := Fitted.region(idx)
+	if piece:
+		draw_texture_rect_region(piece[0],r,piece[1],mod)
+		return
+	if idx in Fitted.OXIDE: mod *= Color("b9bdc6")
 	var tex:Texture2D = GEAR_PAGES[idx/24]
 	var row := (idx%24)/6
 	var src := Rect2(idx%6*256+1,row*256+1,254,254)

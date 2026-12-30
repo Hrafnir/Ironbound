@@ -8,9 +8,9 @@ A single-player, turn-based mercenary RPG made in Godot 4.8. The Grey Wolves hav
 
 ## Play
 
-**Browser download** — Extract the entire [browser ZIP](https://github.com/Hrafnir/Ironbound/releases/download/v0.3.1/Ironbound-0.3.1-Browser.zip) and open **Play Ironbound.html** in a desktop browser with WebGL 2. Keep the assets folder beside it. Local file support varies by browser.
+**Browser download** — Extract the entire [browser ZIP](https://github.com/Hrafnir/Ironbound/releases/download/v0.3.2/Ironbound-0.3.2-Browser.zip) and open **Play Ironbound.html** in a desktop browser with WebGL 2. Keep the assets folder beside it. Local file support varies by browser.
 
-**Online** — Open [GitHub Pages](https://hrafnir.github.io/Ironbound/) in a desktop browser with WebGL 2 and a mouse. The first load downloads about 100 MB. If the deployment is still queued, use the downloads above. Browser saves stay in that browser profile and can be lost if you clear site data or play in private mode. The desktop and web versions keep separate saves.
+**Online** — Open [GitHub Pages](https://hrafnir.github.io/Ironbound/) in a desktop browser with WebGL 2 and a mouse. The first load downloads about 110 MB. If the deployment is still queued, use the downloads above. Browser saves stay in that browser profile and can be lost if you clear site data or play in private mode. The desktop and web versions keep separate saves.
 
 **Godot desktop** — Import **project.godot** into Godot 4.8 and press **F5**. You can also download **Ironbound.pck** from Releases and run `godot --main-pack Ironbound.pck` using Godot 4.8.
 

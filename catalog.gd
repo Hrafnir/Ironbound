@@ -105,7 +105,7 @@ const GEAR := [
 	["Sister's Coif", "head", 63, {"weight":1, "armor":3, "morale":7}, "A sister sewed each prayer into the lining in letters too small to read.", 12, 3, 1],
 	["River Helm", "head", 35, {"weight":3, "armor":5, "skill":-1}, "A narrow iron skirt catches blows aimed at the nape.", 13, 0, 0],
 	["Lamp Helm", "head", 77, {"weight":3, "armor":4, "skill":4, "morale":3}, "The lamp is gone. A thumb of warm brass remains above the eyes.", 13, 1, 1],
-	["Storm Helm", "head", 39, {"weight":2, "armor":3, "crit":3}, "The nose guard twists left where a grapnel caught it.", 13, 4, 0],
+	["Storm Helm", "head", 39, {"weight":2, "armor":3, "crit":3}, "A grapnel left a deep score above the left ear.", 13, 4, 0],
 	["Prison Helm", "head", 95, {"weight":5, "armor":9, "defense":2, "morale":-4}, "The shut visor hides the turnkey's face from his neighbors.", 14, 5, 1],
 	["The Deep Breath", "head", 139, {"weight":5, "armor":9, "ward":1, "morale":6}, "One miner kept breathing under the fallen roof for six nights.", 14, 1, 2],
 	["Bridge Helm", "head", 86, {"weight":4, "armor":7, "defense":2, "skill":-1}, "A milk-white stripe helped the bridge guard find one another in fog.", 14, 0, 1],
@@ -146,7 +146,7 @@ const GEAR := [
 	["Rivet Mail", "body", 98, {"weight":8, "armor":13, "ward":1, "skill":-2}, "Iron Crag's smiths close each ring with a wedge of hardened steel.", 25, 1, 1],
 	["Short Mail", "body", 55, {"weight":5, "armor":8, "defense":1}, "The hem stops above the hip so a guard can mount in haste.", 25, 0, 0],
 	["Tide Mail", "body", 86, {"weight":6, "armor":10, "morale":5, "defense":2}, "The links still smell of the whale oil that kept them from rusting.", 25, 4, 1],
-	["Black Plate", "body", 115, {"weight":11, "armor":18, "defense":-1, "skill":-2}, "A raven crest has been filed away. The rasp marks are still bright.", 26, 5, 1],
+	["Black Plate", "body", 115, {"weight":11, "armor":18, "defense":-1, "skill":-2}, "Pairs of needle holes show where the raven crest was unpicked.", 26, 5, 1],
 	["The Narrow Bridge", "body", 169, {"weight":10, "armor":17, "ward":1, "defense":2}, "One man in this harness held the span until the last wagon crossed.", 26, 0, 2],
 	["Forge Plate", "body", 112, {"weight":10, "armor":16, "power":1, "skill":-3}, "The armorers left a hammer mark over the heart as a maker's seal.", 26, 1, 1],
 	# Under · 129
@@ -175,7 +175,7 @@ const GEAR := [
 	["Rope Belt", "belt", 33, {"weight":1, "defense":2, "morale":2}, "The free end is long enough to throw to a man overboard.", 33, 4, 0],
 	["Cord of Vows", "belt", 69, {"weight":0, "morale":7, "defense":1}, "A knot for each vow. Only the one over the heart remains tied.", 33, 3, 1],
 	["Carver Belt", "belt", 46, {"weight":2, "armor":1, "power":1, "crit":2}, "Each loop once held a different knife from the mine kitchens.", 34, 1, 0],
-	["Guard Girdle", "belt", 84, {"weight":2, "armor":3, "power":1, "skill":1}, "A sliding iron hook keeps the scabbard clear of the knee.", 34, 5, 1],
+	["Guard Girdle", "belt", 84, {"weight":2, "armor":3, "power":1, "skill":1}, "The guard wore this belt high to keep the scabbard clear of the knee.", 34, 5, 1],
 	["The Weight of Law", "belt", 125, {"weight":3, "armor":3, "defense":2, "ward":1}, "The bailiff wore the iron scales of his office around his waist.", 34, 0, 2],
 	# Legs · 153
 	["Deck Hose", "legs", 28, {"weight":1, "skill":2, "defense":1}, "Sailcloth patches cover the knees worn through at the capstan.", 35, 4, 0],

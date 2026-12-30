@@ -1,240 +1,291 @@
 extends RefCounted
-## Use the same sockets for the inventory, the enlarged view and every battle
-## frame. Coordinates are in the 1024 × 1536 painting, with the origin at its
-## top left. Only the outer transform changes for a moving or falling unit.
-const BODIES := [preload("res://art/linen.png"), preload("res://art/wool.png")]
+## Two articulated arms, two legs and a torso share a local coordinate system.
+## All dimensions are in the 1024 x 1536 portrait. The equipped instance is
+## the only source of appearance, including during preview and battle.
+const Fit = preload("res://fitted.gd")
 const FACES := preload("res://art/heads.png")
 const SLEEVES := preload("res://art/sleeves.png")
 const CAPS := preload("res://art/caps.png")
 const HOSE := preload("res://art/hose.png")
 const FITTINGS := preload("res://art/straps.png")
 const ENDS := preload("res://art/extremities.png")
-# Catalog numbers in the fitted atlases, in row order. They are independent
-# of the physical instance ID, item owner and tempering level.
 const OPEN := [12,84,85,86,13,87,88,89]
 const LEGS := [35,153,154,155,36,156,157,158,37,159,160,161]
 const STRAPS := [33,34,147,148,149,150,151,152,29,30,135,136,137,138,139,140]
 const LIMBS := [31,32,141,142,143,144,145,146,38,39,162,163,164,165,166,167]
-const CLOTH := ["9ebdc0","8dae95","d0a174","edc670","939faa","97a186","a2bacc","bd9776"]
-const EDGES := [1.02,0.97,1.085,0.94,1.0,0.95,1.035,1.08]
-# The raised shoulder and forward foot are on opposite sides of the body.
-const LEAN := [-0.044,0.037,-0.031,0.027,-0.028,0.034,-0.035,0.025]
+const CLOTH := ["777065","918768","997b65","8e795f","78665d","67645e","646c66","93684f"]
+const WIDTH := [1.02,0.91,1.08,0.94,0.97,0.96,0.95,1.07]
+const LEAN := [-0.055,0.032,-0.032,0.024,-0.038,0.027,-0.027,0.025]
+const STEP := [40,14,27,51,34,22,44,26]
+const SHOULDER := [0,10,-4,12,3,5,6,-8]
+const FAR := Color("b6aea6")
 var host
-var pose: Transform2D
-var miniature: bool
-var tone: Color
-var gear: Dictionary
-var body: Texture2D
-var slim: bool
-var hand: Vector2
-var width: float
-var hero: int
+var pose:Transform2D
+var tone:Color
+var gear:Dictionary
+var hero:int
+var slim:bool
+var small:bool
+var width:float
+var hand:Vector2
+var weapon:String
+var shield:bool
 
-func render(canvas, soldier:Dictionary, r:Rect2, mod:Color, tilt:float):
+func render(canvas,soldier:Dictionary,r:Rect2,mod:Color,tilt:float):
 	if soldier.is_empty(): return
 	host = canvas
 	gear = soldier.gear
 	hero = soldier.portrait
 	slim = hero in [1,4,6]
-	body = BODIES[int(slim)]
-	width = 0.91 if slim else 1.0
-	hand = Vector2(252,767) if slim else Vector2(238,783)
-	miniature = r.size.y < 128
-	tone = mod if miniature else mod*Color("f5ede3")
-	var factor := minf(r.size.x/1080.0, r.size.y/1660.0)
-	var feet := Vector2(r.get_center().x, r.get_center().y+750*factor)
-	pose = Transform2D(tilt,Vector2(factor*EDGES[hero]*(1.13 if miniature else 0.965),factor),0,feet).translated_local(Vector2(-509,-1532))
+	small = r.size.y < 128
+	weapon = gear.get("main",{}).get("weapon","knife")
+	shield = gear.get("off",{}).get("kind","")=="shield"
+	width = WIDTH[hero]
+	tone = mod
+	var k := minf(r.size.x/1100.0,r.size.y/1628.0)
+	var origin := r.get_center()+Vector2(0,746*k)
+	pose = Transform2D(tilt,Vector2(k*(1.16 if small else 1.0),k),0,origin).translated_local(Vector2(-510,-1532))
 	_back()
-	_legs()
-	# Articulate the entire upper body about the hips so every piece, down
-	# to the ring, keeps the same relationship to the hand.
-	var hips := Vector2(506,776)
+	_leg(1)
+	_leg(-1)
+	var hips := Vector2(503,716)
 	pose = pose.translated_local(hips).rotated_local(LEAN[hero]).translated_local(-hips)
-	_tunic()
+	if gear.get("off",{}).get("kind","")=="quiver":
+		_item("off",Vector2(681,356),Vector2(352,620),0.31,false,Color("dac9b4"))
+	_arm(1)
 	_torso()
 	_head()
-	_arms()
+	_arm(-1)
+	if shield:
+		var round_shield:bool = gear.off.icon==8
+		var tower:bool = gear.off.base_id==74
+		var size := Vector2(480,451) if round_shield else Vector2(476,587)
+		if tower: size = Vector2(491,628)
+		_item("off",Vector2(838,714),size,-0.125,false,Color("e6d9c8"))
 	host.draw_set_transform_matrix(Transform2D.IDENTITY)
 	host = null
 	gear = {}
 
+# Shade pieces in screen space, so the near shoulder catches the light and
+# the opposite side of the body recedes even for mirrored parts.
 func _part(tex:Texture2D,src:Rect2,at:Vector2,size:Vector2,rot:=0.0,flip:=false,tint:=Color.WHITE,shadow:=true):
-	var local := Transform2D(rot,Vector2(-1 if flip else 1,1),0,at)
-	host.draw_set_transform_matrix(pose*local)
-	var dest := Rect2(-size/2,size)
+	var tr := Transform2D(rot,Vector2(-1 if flip else 1,1),0,at)
+	host.draw_set_transform_matrix(pose*tr)
+	var dst := Rect2(-size*0.5,size)
 	if shadow:
-		host.draw_texture_rect_region(tex,Rect2(dest.position+Vector2(-2 if flip else 2,8),size),src,Color(0.025,0.015,0.01,0.50*tone.a))
-	host.draw_texture_rect_region(tex,dest,src,tint*tone)
-
-func _cell(tex:Texture2D,i:int,rows:int,trim_x:=0.0,trim_y:=0.0) -> Rect2:
-	var size := tex.get_size()/Vector2(4,rows)
-	var origin := size*Vector2(i%4,i/4)
-	return Rect2(origin+size*Vector2(trim_x,trim_y),size*Vector2(1-2*trim_x,1-2*trim_y))
-
-func _linen(r:Rect2,col:=Color.WHITE):
-	_part(body,r,r.get_center(),r.size,0,false,col,false)
+		var offset := Vector2(7,12).rotated(-rot)*clampf(size.y/300.0,0.33,1.0)
+		if flip: offset.x *= -1
+		host.draw_texture_rect_region(tex,Rect2(dst.position+offset,size),src,Color(0.025,0.012,0.009,tone.a*0.52))
+	var base := tint*tone
+	if small or size.y<110:
+		host.draw_texture_rect_region(tex,dst,src,base)
+		return
+	var a := dst.position
+	var b := dst.end
+	var l := src.position/tex.get_size()
+	var h := src.end/tex.get_size()
+	var lit := base*Color(1.12,1.08,1.04)
+	var dim := base*Color(0.76,0.74,0.72)
+	var colors := PackedColorArray([lit,base,dim,base*0.95])
+	if flip: colors = PackedColorArray([base,lit,base*0.95,dim])
+	host.draw_polygon(PackedVector2Array([a,Vector2(b.x,a.y),b,Vector2(a.x,b.y)]),colors,
+		PackedVector2Array([l,Vector2(h.x,l.y),h,Vector2(l.x,h.y)]),tex)
 
 func _item(slot:String,at:Vector2,size:Vector2,rot:=0.0,flip:=false,tint:=Color.WHITE):
 	var item:Dictionary = gear[slot]
+	var idx:int = item.base_id if item.trophy_id<0 else item.trophy_id+200
+	var part := Fit.region(idx)
+	if part:
+		_part(part[0],part[1],at,size,rot,flip,tint)
+		return
 	var tr := Transform2D(rot,Vector2(-1 if flip else 1,1),0,at)
 	host.draw_set_transform_matrix(pose*tr)
-	var offset := Vector2(3,9).rotated(-rot)*clampf(size.y/285.0,0.25,1.0)
+	var offset := Vector2(4,10).rotated(-rot)*clampf(size.y/255.0,0.25,1.0)
 	if flip: offset.x *= -1
-	host.gear_art(item,Rect2(-size/2+offset,size),Color(0.025,0.016,0.01,0.55*tone.a))
+	host.gear_art(item,Rect2(-size/2+offset,size),Color(0.025,0.012,0.009,0.56*tone.a))
 	host.gear_art(item,Rect2(-size/2,size),tone*tint)
 
 func _back():
-	if gear.has("cloak"):
-		_item("cloak",Vector2(495,763),Vector2(948,1200),0,true,Color("a89d93"))
-	if gear.get("off",{}).get("kind","")=="quiver":
-		_item("off",Vector2(734,354),Vector2(387,622),0.12)
+	if not gear.has("cloak"): return
+	var fitted:bool = gear.cloak.base_id in [19,103,105,109,110] or gear.cloak.trophy_id==11
+	var at := Vector2(400,788) if fitted else Vector2(466,784)
+	var size := Vector2(742,1169) if fitted else Vector2(921,1168)
+	_item("cloak",at,size,0.015,not fitted,Color("b1a99e"))
+	# A single fold returns behind the outside leg.
+	if fitted: _item("cloak",Vector2(565,737),Vector2(418,1018),-0.03,true,Color("82786f"))
 
-func _legs():
-	if gear.has("legs"):
-		if not gear.has("feet"): _linen(Rect2(140,1385,710,151))
+func _leg(side:int):
+	var far := side>0
+	var light := FAR if far else Color.WHITE
+	var stance:int = STEP[hero]
+	var ankle := Vector2(650+stance if far else 367-stance,1370-stance*0.58 if far else 1380)
+	var thigh := Vector2(510+side*84*width,737 if far else 752)
+	var joint := thigh.lerp(ankle,0.51)+Vector2(28 if far else 7,-5)
+	var bottom := ankle+Vector2(side*5,56)
+	var tex := Fit.CLOTH
+	var src := Fit.source(tex,14)
+	src = src.grow_individual(-82,0,-94,0)
+	var trousers := not gear.has("legs")
+	if not trousers:
 		var n := LEGS.find(gear.legs.base_id)
-		for side in [-1,1]:
-			var pos := Vector2(505+side*(120 if slim else 131),1141+side*10*signf(LEAN[hero]))
-			_part(HOSE,_cell(HOSE,n,3,0.29,0.009),pos,Vector2(187 if slim else 200,671),-side*0.132+LEAN[hero]*0.85,side==1)
+		if gear.legs.base_id in [160,161]:
+			tex = Fit.STEEL if gear.legs.base_id==160 else Fit.ROAD
+			src = Fit.source(tex,10).grow_individual(-85,0,-82,0)
+		else:
+			tex = HOSE
+			src = Fit.cell(tex,n,3,0.30,0.013)
+	var w := (232 if trousers else 225)*width*(0.91 if far else 1.0)
+	# Meet at a knee rather than stretching the shin to imply a step.
+	if gear.get("legs",{}).get("icon",-1)==37:
+		# A greave is rigid. Keep the kneecap intact and let the mail
+		# beneath it flex at the hip.
+		_segment(HOSE,Fit.cell(HOSE,4,3,0.30,0.013),thigh,joint,238*width,far,light*Color("716353"),12)
+		var top := joint.lerp(thigh,0.60)
+		_segment(tex,src,top,bottom,w*1.02,far,light,14)
 	else:
-		_linen(Rect2(150,863,720,418 if gear.has("feet") else 673))
+		_segment(tex,Rect2(src.position,src.size*Vector2(1,0.55)),thigh,joint,w,far,light,28)
+		_segment(tex,Rect2(src.position+Vector2(0,src.size.y*0.49),src.size*Vector2(1,0.51)),joint,bottom,w,far,light,15)
+	var foot := ankle+Vector2(31 if far else -21,4)
 	if gear.has("feet"):
-		var n := LIMBS.find(gear.feet.base_id)
-		for side in [-1,1]:
-			var tall := 328 if n!=10 else 274
-			_part(ENDS,_cell(ENDS,n,4,0.06,0.006),Vector2(502+side*184-LEAN[hero]*300,1527+side*12*signf(LEAN[hero])-tall*0.5),
-				Vector2(242,tall),-side*0.045,side==1,Color("d4ced0") if side*LEAN[hero]<0 else Color.WHITE)
-
-func _tunic():
-	# The hem belongs above the chausses.
-	var cloth := Color(CLOTH[hero])
-	# A long outer coat replaces the linen hem. Keep the bare hands on
-	# either side, and leave the leg layer visible below its curved edge.
-	if gear.has("under"):
-		_linen(Rect2(140,206,748,415),cloth)
-		_linen(Rect2(140,621,164,229),cloth)
-		_linen(Rect2(712,621,176,229),cloth)
+		var id:int = gear.feet.base_id
+		var i := LIMBS.find(id)
+		var tall := 321 if i!=10 else 282
+		if id in [166,167]:
+			var mat := Fit.STEEL if id==166 else Fit.ROAD
+			_part(mat,Fit.source(mat,11),foot,Vector2(263 if far else 242,322),-side*0.026,far,light)
+		else:
+			_part(ENDS,Fit.cell(ENDS,i,4,0.066,0.009),foot+Vector2(0,157-tall*0.5),
+				Vector2(261 if far else 243,tall),-side*0.035,far,light)
 	else:
-		_linen(Rect2(140,206,748,652),cloth)
-		# Finish the curved edge without covering the chausses in a strip of
-		# the original painted trousers.
-		for i in 10:
-			var edge := (885+7*sin((i+0.5)*PI/10)) if not slim else 878.0
-			_linen(Rect2(311+i*39,858,39,edge-858),cloth)
+		_part(Fit.CLOTH,Fit.source(Fit.CLOTH,15),foot+Vector2(0,88),Vector2(227,240),0,far,light)
 
-func _sleeves():
-	var sleeve := -1
-	if gear.has("under"):
-		sleeve = {27:7,28:2,129:2,130:0,131:7,132:1,133:3,134:7}.get(gear.under.base_id,2)
-	if gear.has("body"):
-		match gear.body.icon:
-			24: sleeve = 6 if gear.body.base_id==121 else 2
-			25: sleeve = 0
-			26: sleeve = 5 if gear.body.base_id in [127,128] else 4
-	if sleeve<0: return
-	var src := _cell(SLEEVES,sleeve,2,0.265,0.015)
-	for side in [-1,1]:
-		var pos := Vector2(507+side*(186 if slim else 199),420)
-		_part(SLEEVES,src,pos,Vector2(166*width,342),-side*0.255,side==1,Color("cbc2bc") if side==1 else Color.WHITE)
-
-func _padding():
-	# Padded coats have their own hanging sleeves in the catalog art.
-	# Keep just the front panel under the separate, fitted upper arms.
-	var coat:Dictionary = gear.under
-	var index:int = coat.base_id
-	var sleeved:bool = coat.icon==28 or index in [129,130]
-	var trim := 54 if sleeved else 1
-	var src := Rect2(index%6*256+trim,(index%24)/6*256+1,256-2*trim,254)
-	var size := Vector2((355 if sleeved else 503)*width,706)
-	_part(host.GEAR_PAGES[index/24],src,Vector2(510,554),size,0,false,Color("dcd4cd"))
+func _segment(texture:Texture2D,src:Rect2,a:Vector2,b:Vector2,w:float,flip:bool,tint:Color,overlap:float):
+	var axis := b-a
+	_part(texture,src,(a+b)/2,Vector2(w,axis.length()+overlap*2),axis.angle()-PI/2,flip,tint,false)
 
 func _torso():
-	if gear.has("under"): _padding()
-	var open_armholes:bool = gear.has("body") and gear.body.icon!=25
-	if not open_armholes: _sleeves()
+	var p:int = Fit.PADDING.find(gear.under.base_id) if gear.has("under") else 2
+	var skirt := Fit.source(Fit.CLOTH,p)
+	var cloth := Color.WHITE if gear.has("under") else Color(CLOTH[hero])
+	_part(Fit.CLOTH,skirt,Vector2(507,761),Vector2(461*width,334),0.022,false,cloth)
 	if gear.has("body"):
-		var mail:bool = gear.body.icon==25
-		var w := (549 if mail else 491)*width
-		_item("body",Vector2(510,454 if mail else 429),Vector2(w,560 if mail else 461),0,false,Color("efe9df"))
-	if open_armholes: _sleeves()
-	if gear.has("shoulders"):
-		var fur:bool = gear.shoulders.icon==17
-		for side in [-1,1]:
-			var x:float = 509+side*(171 if fur else 188)*width
-			var mantle := Vector2(252,206) if fur else Vector2(223,213)
-			_item("shoulders",Vector2(x,345 if fur else 351),mantle,-side*0.035,side==1,Color("d1c9c4") if side==1 else Color.WHITE)
+		_item("body",Vector2(516,444),Vector2(508*width,460),-0.03)
+	else:
+		var index := 9 if slim else 8
+		var dye:Color = [Color("cab791"),Color("a44b46"),Color("a69886"),Color("dfdbbf"),Color("657496"),
+			Color("994941"),Color("657655"),Color("c49150")][p] if gear.has("under") else Color(CLOTH[hero])
+		_part(Fit.CLOTH,Fit.source(Fit.CLOTH,index),Vector2(517,442),Vector2(528*width,465),-0.02,false,dye)
 	if gear.has("belt"):
-		var n := STRAPS.find(gear.belt.base_id)
-		var src := _cell(FITTINGS,n,4,0.025,0.25)
-		var broad:bool = gear.has("body") or gear.has("under")
-		var span:float = (396 if broad else 325)*width
-		_part(FITTINGS,src,Vector2(510,600),Vector2(span,117),-LEAN[hero]*1.7)
+		var id:int = gear.belt.base_id
+		if id in [151,152]:
+			_item("belt",Vector2(528,672),Vector2(386*width,151),0.015)
+		else:
+			var src := Fit.cell(FITTINGS,STRAPS.find(id),4,0.033,0.25)
+			_part(FITTINGS,src,Vector2(528,644),Vector2(357*width,91),0.028,false,Color("c6bcaa"))
 	if gear.has("pouch"):
-		_item("pouch",Vector2(391,684),Vector2(117,135),-0.09)
+		_item("pouch",Vector2(415,702),Vector2(124,133),0.06,false,Color("c7b49c"))
 	if gear.has("charm"):
-		_item("charm",Vector2(623,664),Vector2(84,109),0.10)
+		_item("charm",Vector2(601,665),Vector2(69,80),0.08,false,Color("d1c9bc"))
 	if gear.has("neck"):
 		var torc:bool = gear.neck.icon==22
-		_item("neck",Vector2(510,277 if torc else 308),Vector2(201 if torc else 110,92 if torc else 127),0,false,Color("fff2d6"))
+		_item("neck",Vector2(557,282 if torc else 306),Vector2(193 if torc else 103,75 if torc else 109),0.04,false,Color("e2d4bb"))
 
 func _head():
-	var helm:Dictionary = gear.get("head",{})
-	var closed:bool = helm.get("icon",0)==14
-	if closed:
-		_item("head",Vector2(510,135),Vector2(255,286))
+	var helmet:Dictionary = gear.get("head",{})
+	if helmet.get("icon",0)==14:
+		_item("head",Vector2(545,164),Vector2(268,294),0.015)
 		return
-	var size := Vector2(264,263) if hero==2 else Vector2(233,248)
-	var center := Vector2(509,159 if slim else 151)
-	var src := _cell(FACES,hero,2,0.007,0.009)
-	if helm:
-		# Hair at the crown tucks into open helmets, while eyes, nose and
-		# the wearer's beard remain visible below the brow.
-		var trim := 0.16
-		src.position.y += src.size.y*trim
-		src.size.y *= 1.0-trim
-		center.y += size.y*trim/2
-		size.y *= 1.0-trim
-	_part(FACES,src,center,size)
-	if helm:
-		var n := OPEN.find(helm.base_id)
-		var y := (91 if slim else 84) - (14 if n==7 else 0)
-		var cap := _cell(CAPS,n,2,0.009,0.018)
-		var span := Vector2(254,226) if n!=7 else Vector2(287,252)
-		var at := Vector2(510 if n!=7 else 502,y)
-		if hero==2:
-			span.x *= 1.08
-			at.y -= 6
-		# The far cheek strap passes behind the head. Only the brow, the
-		# nasal bar and the near strap belong in front of the face.
-		var cut := 0.54 if n==7 else 0.52
-		var left := 0.84 if n==7 else 0.81
-		var front := Rect2(cap.position,cap.size*Vector2(1,cut))
-		_part(CAPS,front,at-Vector2(0,span.y*(1-cut)/2),span*Vector2(1,cut))
-		var near := Rect2(cap.position+Vector2(0,cap.size.y*cut),cap.size*Vector2(left,1-cut))
-		_part(CAPS,near,at+Vector2(-span.x*(1-left)/2,span.y*cut/2),span*Vector2(left,1-cut),0,false,Color.WHITE,false)
+	var span := Vector2(265,261) if hero==2 else Vector2(243,244)
+	var at := Vector2(539,166 if slim else 161)
+	var face := Fit.cell(FACES,hero,2,0.015,0.022)
+	if not helmet:
+		_part(FACES,face,at,span,0.02)
+		return
+	var i := OPEN.find(helmet.base_id)
+	var steel := i in [6,7]
+	var crown := Fit.FIELD if steel else CAPS
+	var cap := Fit.source(crown,8 if i==7 else 9) if steel else Fit.cell(CAPS,i,2,0.015,0.022)
+	var size := Vector2(293,253) if steel else Vector2(260,211)
+	var fit := at+Vector2(-9 if i==7 else 0,-54 if steel else -65)
+	if hero==2:
+		size.x *= 1.08
+		fit.y -= 9
+	var cut := 0.487 if steel else 0.54
+	var cheek := 0.57 if steel else 0.80
+	# Hide just the far cheek piece behind the face.
+	var far := Rect2(cap.position+cap.size*Vector2(cheek,cut),cap.size*Vector2(1-cheek,1-cut))
+	_part(crown,far,fit+size*Vector2(cheek,cut)*0.5,size*Vector2(1-cheek,1-cut),0,false,Color("69594f"),false)
+	face.position.y+=face.size.y*0.15
+	face.size.y*=0.85
+	at.y+=span.y*0.075
+	span.y*=0.85
+	_part(FACES,face,at,span,0.02)
+	var front := Rect2(cap.position,cap.size*Vector2(1,cut))
+	_part(crown,front,fit-Vector2(0,size.y*(1-cut)*0.5),size*Vector2(1,cut))
+	var near := Rect2(cap.position+Vector2(0,cap.size.y*cut),cap.size*Vector2(cheek,1-cut))
+	_part(crown,near,fit+size*Vector2(cheek-1,cut)*0.5,size*Vector2(cheek,1-cut),0,false,Color.WHITE,false)
 
-func _arms():
+func _arm(side:int):
+	var far := side>0
+	var light := FAR if far else Color.WHITE
+	var reach := 0.96 if far else 1.0
+	var shoulder := Vector2(505+side*(177 if far else 166)*width,318+SHOULDER[hero])
+	var elbow := Vector2(511+side*(257 if far else 239)*width,525+SHOULDER[hero])
+	var grip := Vector2(508+side*(256 if far else 234)*width,758)
+	if not far:
+		match weapon:
+			"axe": grip += Vector2(-41,-123)
+			"spear": grip += Vector2(-72,-107)
+			"bow": grip += Vector2(-52,-79)
+			"sword": grip += Vector2(-4,-24)
+		elbow.x -= 32 if weapon=="sword" else 23
+	elif shield: grip += Vector2(64,-134)
+	elif weapon=="axe": grip += Vector2(-17,-46)
+	var i := 2
+	if gear.has("under"): i = [7,1,2,0,7,1,3,7][Fit.PADDING.find(gear.under.base_id)]
+	if gear.has("body"):
+		match gear.body.icon:
+			24: i = 6 if gear.body.base_id==121 else 2
+			25: i = 0
+			26: i = 4
+	var arm_src := Fit.cell(SLEEVES,i,2,0.269,0.018)
+	var w := width*reach
+	_segment(SLEEVES,arm_src,shoulder,elbow,158*w,far,light,57)
+	var v := (grip-elbow).normalized()
+	var angle := v.angle()-PI/2
+	var fore := Fit.source(Fit.CLOTH,12).grow_individual(-70,0,-70,0)
+	_segment(Fit.CLOTH,fore,elbow,grip,149*w,far,light*Color("b29d85"),19)
 	if gear.has("arms"):
-		var n := STRAPS.find(gear.arms.base_id)
-		for side in [-1,1]:
-			_part(FITTINGS,_cell(FITTINGS,n,4,0.188,0.012),Vector2(509+side*(231 if slim else 244),620),
-				Vector2(146,227),-side*0.25,side==1)
-	_weapon()
+		var id:int = gear.arms.base_id
+		var length := elbow.distance_to(grip)
+		if id in [139,140]:
+			var mat := Fit.STEEL if id==139 else Fit.ROAD
+			var src := Fit.source(mat,8 if id==139 else 12).grow_individual(-70,0,-70,0)
+			_segment(mat,src,elbow,grip-v*48,158*w,far,light,26)
+		else:
+			var src := Fit.cell(FITTINGS,STRAPS.find(id),4,0.191,0.018)
+			_part(FITTINGS,src,(elbow+grip)/2-v*24,Vector2(139*w,length*0.97),angle,far,light)
+	if gear.has("shoulders"):
+		var fur:bool = gear.shoulders.icon==17
+		var plate:bool = gear.shoulders.icon==16
+		var pauldron := Vector2(248,203) if fur else Vector2(222,182)
+		var rot := 0.145 if plate else -0.15
+		var perch := shoulder+Vector2(18 if far else -5,12 if fur else 21)
+		_item("shoulders",perch,pauldron*Vector2(w,reach),rot*side,not far if plate else far,light)
+	if not far:
+		hand = grip
+		_weapon()
 	if gear.has("hands"):
-		var n := LIMBS.find(gear.hands.base_id)
-		for side in [-1,1]:
-			_part(ENDS,_cell(ENDS,n,4,0.1,0.009),Vector2(508+side*(508-hand.x),hand.y-19),
-				Vector2(147,162),-side*0.08,side==1)
+		var id:int = gear.hands.base_id
+		if id in [145,146]:
+			var mat := Fit.STEEL if id==145 else Fit.ROAD
+			_part(mat,Fit.source(mat,9 if id==145 else 13).grow_individual(-51,0,-51,0),grip-v*24,Vector2(152*w,177),angle,far,light)
+		else:
+			_part(ENDS,Fit.cell(ENDS,LIMBS.find(id),4,0.112,0.011),grip-v*17,Vector2(130*w,153),angle,far,light)
 	else:
-		# Redraw the gripping fingers in front of the shaft.
-		_linen(Rect2(hand.x-49,hand.y-51,99,110))
-		_linen(Rect2(1015-hand.x-44,hand.y-50,89,110))
-	if gear.has("ring"):
-		_item("ring",hand+Vector2(-15,17),Vector2(35,31),0.23,false,Color(1.32,1.24,1.11))
-	if gear.get("off",{}).get("kind","")=="shield":
-		var round_shield:bool = gear.off.icon==8
-		_item("off",Vector2(826,701),Vector2(429,426 if round_shield else 524),0.13)
-
+		_part(Fit.CLOTH,Fit.source(Fit.CLOTH,13).grow_individual(-42,0,-42,0),grip-v*13,Vector2(111*w,139),angle,far,light*Color("e6c6b0"))
+	if not far and gear.has("ring"):
+		_item("ring",grip+Vector2(-9,20),Vector2(30,24),angle+0.1,false,Color(1.17,1.12,1.1))
 func _weapon():
 	var w:Dictionary = gear.get("main",{})
 	if not w:
@@ -243,27 +294,37 @@ func _weapon():
 		return
 	# Work in weapon space, with the length axis vertical and the origin
 	# at the palm. A sword hangs point down, a polearm stays upright.
-	var span := 614.0
+	var span := 621.0
 	var grip := Vector2(0.203,0.795)
 	var across := 0.64
-	var angle := PI+0.292
+	var angle := PI+0.323
 	var align := -PI/4
 	match w.weapon:
 		"sword":
-			if w.base_id==53: across = 0.54
+			if w.base_id in [0,1,51,53] and w.trophy_id<0:
+				across = 0.86
+				grip = Vector2(0.194,0.84)
+				span = 624
 			if w.trophy_id==0:
 				grip = Vector2(0.81,0.19)
 				align += PI
 		"axe":
 			grip = Vector2(0.276,0.649)
 			span = 594
-			angle = -0.305
+			angle = -0.229
 			align = -0.57
 			across = 0.79
+			if w.base_id in [3,59] and w.trophy_id<0:
+				grip = Vector2(0.265,0.654)
+				align = -0.67 if w.base_id==3 else -0.61
+				span = 600
 		"spear":
-			span = 720
+			span = 692
 			grip = Vector2(0.31,0.687)
-			angle = -0.16
+			if w.base_id==4:
+				grip.x = 0.345
+				align = -0.755
+			angle = 0.115
 			across = 0.63
 		"bow":
 			span = 787
@@ -271,10 +332,34 @@ func _weapon():
 			if w.base_id>=66:
 				grip = Vector2(0.404,0.457)
 				if w.base_id in [68,69,70]: grip = Vector2(0.394,0.424)
-			angle = -0.015
+			if w.base_id==7 and w.trophy_id<0:
+				grip = Vector2(0.399,0.495)
+				span = 886
+			if w.base_id==71: grip = Vector2(0.434,0.481)
+			if w.trophy_id==4: grip = Vector2(0.417,0.414)
+			angle = -0.052
 			across = 0.94
+	# The catalogue shows only the head and forward length of polearms.
+	# Continue the socketed shaft past the palm down to the iron shoe.
+	if w.weapon=="spear":
+		_shaft(angle-LEAN[hero])
 	var tr := Transform2D(angle-LEAN[hero],Vector2(across,1),0,hand).rotated_local(align)
 	host.draw_set_transform_matrix(pose*tr)
 	var dest := Rect2(-grip*span,Vector2.ONE*span)
 	host.gear_art(w,Rect2(dest.position+Vector2(-4,5),dest.size),Color(0.045,0.025,0.01,0.44*tone.a))
 	host.gear_art(w,dest,tone)
+
+func _shaft(angle:float):
+	host.draw_set_transform_matrix(pose*Transform2D(angle,hand))
+	var length := 1498.0-hand.y
+	var layers := [
+		[-11,22,"291d19"],[-9,17,"51301c"],[-7,12,"7a4f2b"],[-6,4,"ad7c4f"],
+		[2,2,"634126"]]
+	for band in layers:
+		host.draw_rect(Rect2(band[0],170,band[1],length-170),Color(band[2])*tone)
+	for y in [178,length-49]:
+		host.draw_rect(Rect2(-12,y,24,48),Color("332924")*tone)
+		host.draw_rect(Rect2(-8,y,14,47),Color("766962")*tone)
+		host.draw_rect(Rect2(-6,y,4,47),Color("b3ada0")*tone)
+		for n in 3:
+			host.draw_rect(Rect2(-13,y+n*19,26,5),Color("433931")*tone)

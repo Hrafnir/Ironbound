@@ -50,18 +50,36 @@ func _inspect_kit():
 	_box(Rect2(170,35,1260,830))
 	var stage := Rect2(546,46,508,808)
 	draw_texture_rect_region(CAMP,stage,Rect2(327,0,515,819),Color(1,1,1,0.47))
-	grad(Rect2(546,46,508,197),Color("0c1113ff"),Color.TRANSPARENT)
-	grad(Rect2(546,671,508,183),Color.TRANSPARENT,Color("080e10c7"))
-	grad(Rect2(546,46,96,808),Color("111918cc"),Color.TRANSPARENT,true)
-	grad(Rect2(958,46,96,808),Color.TRANSPARENT,Color("111918cc"),true)
-	draw_texture_rect(ui.glow,Rect2(554,111,492,691),false,Color(1,0.72,0.36,0.16+0.02*sin(clock*1.6)))
-	draw_texture_rect(ui.glow,Rect2(592,758,416,100),false,Color("050707df"))
+	# A diffuse pool of amber light separates dark mail from the ridgeline.
+	draw_texture_rect(ui.glow,Rect2(546,70,508,656),false,Color("e2b97b48"))
+	draw_texture_rect(ui.glow,Rect2(584,121,432,427),false,Color("f4d6a72a"))
+	grad(Rect2(546,46,508,85),Color("0d1213fc"),Color("101615e3"))
+	grad(Rect2(546,131,508,151),Color("101615e3"),Color.TRANSPARENT)
+	grad(Rect2(546,586,508,268),Color.TRANSPARENT,Color("090e0fd0"))
+	grad(Rect2(546,46,148,808),Color("0b1012da"),Color.TRANSPARENT,true)
+	grad(Rect2(906,46,148,808),Color.TRANSPARENT,Color("0b1012da"),true)
+	draw_texture_rect(ui.glow,Rect2(574,764,452,88),false,Color("030506e6"))
+	for x in [713,885]:
+		var sole_y := 808 if x==713 else 794
+		draw_texture_rect(ui.glow,Rect2(x-99,sole_y-18,198,38),false,Color("030404ff"))
+		draw_texture_rect(ui.glow,Rect2(x-71,sole_y-8,142,16),false,Color("010202fa"))
 	for x in [546,1054]:
 		line(x,55,x,845,EDGE)
 		for y in [58,842]:
 			lozenge(x,y,4,BRASS)
-	tx(s.name,561,84,34,PALE,title,478,C,true)
-	tx("Level %d   ·   %s   ·   %s"%[s.level,s.background,ROLE[s.weapon]],561,111,17,GOLD,strong,478,C,true)
+	tx(s.name,561,85,34,PALE,title,478,C)
+	tx("Level %d   ·   %s   ·   %s"%[s.level,s.background,ROLE[s.weapon]],561,112,16,Color("d6bf94"),strong,478,C)
+	# Recessed brass fillet with a hollow central diamond.
+	for side in [-1,1]:
+		var end_x:int = 800+side*179
+		line(800+side*9,136,end_x,136,Color("070907"))
+		line(800+side*9,135,end_x,135,Color("997548"))
+		line(800+side*19,133,800+side*65,133,Color("c897505c"))
+		lozenge(end_x,135,2.5,BRASS)
+		lozenge(800+side*15,135,2.5,GOLD)
+	lozenge(800,135,7,Color("c29c60"))
+	lozenge(800,135,5,INK)
+	lozenge(800,135,2,GOLD)
 	warrior(s,Rect2(566,153,468,687))
 	icon("armor",215,78,30)
 	tx("TRY-ON PREVIEW" if ui.trying else "EQUIPPED GEAR",243,85,15,MINT if ui.trying else GOLD,small,192)

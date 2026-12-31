@@ -1,6 +1,7 @@
 extends RefCounted
-## The war room reads the same hourly snapshot as the atlas. Only the
-## six city links, the page controls and the close button receive clicks.
+## The war room reads the same hourly snapshot as the atlas.
+## Selecting a battle opens a preview without advancing the clock.
+const Field = preload("res://field_orders.gd")
 const War = preload("res://war.gd")
 const INKS := [Color("bc4135"), Color("437ebd"), Color("d39b37")]
 const TINTS := [Color("ffa18a"), Color("8acfff"), Color("ffd983")]
@@ -19,7 +20,7 @@ static func render(h) -> void:
 	for siege in w.sieges:
 		if siege:
 			sieges += 1
-	var report := "%d %s     ·     %d %s     ·     %d active %s" % [
+	var report := "%d %s resolved     ·     %d %s     ·     %d active %s" % [
 		w.battles, "battle" if w.battles == 1 else "battles",
 		w.captures, "capture" if w.captures == 1 else "captures",
 		sieges, "siege" if sieges == 1 else "sieges"]
@@ -31,7 +32,8 @@ static func render(h) -> void:
 	h.lozenge(885, 302, 3, h.BRASS)
 	h.lozenge(885, 794, 3, h.BRASS)
 	_cities(h, w)
-	_dispatches(h, w.news)
+	if h.ui.atlas.active_fronts: _fronts(h,w)
+	else: _dispatches(h, w.news)
 
 
 static func _faction(h, w: Dictionary, faction: int) -> void:
@@ -127,8 +129,8 @@ static func _value(h, x: int, y: int, value: int, limit: int) -> void:
 static func _dispatches(h, news: Array) -> void:
 	var pages := maxi(1, ceili(float(news.size()) / PER_PAGE))
 	var page := clampi(h.ui.atlas.news_page, 0, pages - 1)
-	h.icon("quill", 925, 316, 27)
-	h.tx("Dispatches", 951, 326, 26, h.PALE, h.title, 191)
+	h.tx("Dispatches", 913, 325, 21, h.PALE, h.title, 121)
+	h.button(Rect2(1036,296,119,39),"war_page","Battles  %d"%Field.active(h.g.war,h.g.march.pos).size(),"",false,true,"Choose a battle or siege to join.",17)
 	h.button(Rect2(1167, 296, 92, 39), "dispatch/-1", "Newer", "", false, page > 0, "Newer dispatches", 17)
 	h.tx("%d / %d" % [page + 1, pages], 1263, 322, 17, h.GOLD, h.strong, 65, h.C)
 	h.button(Rect2(1332, 296, 92, 39), "dispatch/1", "Older", "", false, page + 1 < pages, "Older dispatches", 17)
@@ -164,3 +166,31 @@ static func _lines(h, text: String, y: int) -> void:
 	var tail := text.substr(first.length()).strip_edges()
 	if tail:
 		h.tx(tail, 942, y + 21, 18, h.TEXT, h.body, 480)
+
+
+static func _fronts(h, w:Dictionary):
+	var rows := Field.active(w,h.g.march.pos)
+	var pages := maxi(1,ceili(float(rows.size())/PER_PAGE))
+	var page := clampi(h.ui.atlas.news_page,0,pages-1)
+	h.tx("Battles",913,325,23,h.PALE,h.title,114)
+	h.button(Rect2(1036,296,119,39),"war_page","Dispatches","",false,true,"Read recent news.",17)
+	h.button(Rect2(1167,296,92,39),"dispatch/-1","Prev","",false,page>0,"Previous page",17)
+	h.tx("%d / %d"%[page+1,pages],1263,322,17,h.GOLD,h.strong,65,h.C)
+	h.button(Rect2(1332,296,92,39),"dispatch/1","Next","",false,page+1<pages,"Next page",17)
+	if rows.is_empty():
+		h.icon("battle",1163,478,64)
+		h.tx("No battles in progress",921,556,27,h.PALE,h.title,500,h.C)
+		h.para("Let time pass on the map, or select a party and attack it directly.",959,607,415,20,h.TEXT,h.body,1.3)
+	for i in mini(PER_PAGE,rows.size()-page*PER_PAGE):
+		var row:Dictionary = rows[i+page*PER_PAGE]
+		var y := 346+76*i
+		var r := Rect2(912,y,512,67)
+		var over:bool = h.hot(r,"engage/%d"%row.id,"Review the battle and choose your side.")
+		h.panel(r,Color("494539") if over else Color("2b302c"),Color("191e1c"))
+		h.frame(r,h.GOLD if over else h.EDGE)
+		h.icon("battle",939,y+32,27)
+		h.tx(row.first+"  vs  "+row.second,965,y+27,18,h.PALE,h.strong,444)
+		var close:bool = row.distance<=Field.BATTLE_REACH
+		var range_text := "In reach" if close else "%d steps away"%roundi(row.distance)
+		h.tx(row.time+"   ·   "+range_text,965,y+53,16,h.MINT if close else h.MUTED,h.strong,285)
+		h.tx("Choose side" if close else "Review",1244,y+53,16,h.GOLD,h.strong,162,h.R)

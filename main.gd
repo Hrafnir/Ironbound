@@ -2,6 +2,7 @@ extends Node2D
 ## The campaign owns the persistent world. The tactical controller is restored
 ## from it at launch, including partially completed turns and pending outcomes.
 const Campaign := preload("res://campaign.gd")
+const Field = preload("res://field_orders.gd")
 const Combat := preload("res://combat.gd")
 var game := Campaign.new()
 var fight := Combat.new()
@@ -30,6 +31,9 @@ var save_failed := false
 var muted := false
 var in_battle := false
 var place := 0
+var field_options := []
+var field_side := -1
+var field_time := -1
 var pledge := 0
 var champion := -1
 var replace_slot := false
@@ -112,7 +116,10 @@ func _sync():
 	board.visible = in_battle
 	hud.visible = in_battle
 	if in_battle:
-		mixer.scene(["battle","fort","battle","battle","coast","fort"][game.location])
+		if fight.kind=="field":
+			mixer.scene("fort" if fight.operation.mode=="siege" else ("coast" if fight.operation.site==4 else "battle"))
+		else:
+			mixer.scene(["battle","fort","battle","battle","coast","fort"][game.location])
 	else:
 		mixer.scene("camp" if modal in ["camp","event"] else "map")
 	hover = ""
@@ -280,6 +287,7 @@ func _can_order() -> bool:
 	return in_battle and fight.turn==0 and not modal and not fight.result and busy<=0
 
 func _select(i:int):
+	if not fight.is_player(i): return
 	actor = i
 	order = "attack"
 
@@ -299,6 +307,9 @@ func _battle_action(cell:Vector2i):
 	if not _can_order(): return
 	var target := fight.unit_at(cell)
 	if target>=0 and fight.units[target].team==0:
+		if not fight.is_player(target):
+			say("Allied troops act after your turn.")
+			return
 		if replace_slot and order=="swap" and target!=actor:
 			var prev:Vector2i = fight.units[actor].pos
 			fight.units[actor].pos = cell
@@ -350,9 +361,14 @@ func _conclude():
 	last_round = fight.round_no
 	casualties = []
 	for u in fight.units:
-		if u.team==0: casualties.append(u.duplicate(true))
+		if u.team==0 and u.party_id>=0: casualties.append(u.duplicate(true))
 	report_text = game.finish_battle(fight.report())
 	in_battle = false
+	if fight.kind=="field":
+		atlas.caught = false
+		atlas.chasing = -1
+		atlas.pace = 0
+		atlas.recenter()
 	mixer.fx("win" if last_won else "lose")
 	open("report")
 	_store()
@@ -374,6 +390,49 @@ func _inspect_gear():
 	mixer.fx("click")
 	open("inspect")
 
+func open_field(target:int, initial_side := -1):
+	if in_battle or modal not in ["","war"] or game._blocked(): return
+	if atlas.caught and target!=atlas.selected: return
+	atlas.pause()
+	field_options = Field.choices(game.war,target,game._seed)
+	if not field_options:
+		say("The fighting is over.")
+		return
+	var op:Dictionary = field_options[0]
+	field_side = 0 if field_options.size()==1 else clampi(initial_side,-1,1)
+	field_time = 0
+	if not Field.close(game.war,game.march.pos,op):
+		field_time = -1
+		var dest := Field.point(game.war,game.march.pos,op)
+		var route := Campaign.March.plan(game,dest,2,op.site if op.mode=="siege" else -1)
+		if route:
+			var index := 0
+			for step in route.steps.size():
+				index += route.steps[step]
+				var point:Vector2 = route.path[index]
+				if point.distance_to(dest)<=Field.reach(op):
+					field_time = step+1
+					break
+	if op.target>0:
+		atlas.selected = op.target
+	else:
+		atlas._select_site(op.site)
+	toast_left = 0
+	open("engage")
+
+
+func _deploy():
+	modal = ""
+	replace_slot = true
+	in_battle = true
+	busy = 0.28
+	transition = 0.3
+	_select(0)
+	_sync()
+	mixer.fx("start")
+	toast_left = 0
+
+
 func command(key:String):
 	if key=="inspect":
 		_inspect_gear()
@@ -388,9 +447,34 @@ func command(key:String):
 	if action not in ["sign","hex","end","guard","audio","travel","start","hire","food","upgrade","learn"]: mixer.fx("click")
 	if not in_battle and not modal and atlas.command_map(action,choice): return
 	match action:
+		"engage":
+			open_field(choice)
+			return
+		"side":
+			if modal=="engage" and choice>=0 and choice<field_options.size(): field_side = choice
+			return
+		"approach":
+			if modal!="engage" or field_time<=0: return
+			open("")
+			atlas.approach(field_options[0],field_side)
+			return
+		"deploy":
+			if modal!="engage" or field_side<0 or field_side>=field_options.size() or field_time!=0: return
+			if not game.begin_field(field_options[field_side],fight):
+				say("This battle is no longer within reach.")
+				return
+			atlas.caught = false
+			atlas.chasing = -1
+			_deploy()
+		"war_page":
+			if modal=="war":
+				atlas.active_fronts = not atlas.active_fronts
+				atlas.news_page = 0
+			return
 		"dispatch":
 			if modal=="war":
-				var pages := ceili(game.war.news.size()/float(panel.WarRoom.PER_PAGE))
+				var count:int = Field.active(game.war,game.march.pos).size() if atlas.active_fronts else game.war.news.size()
+				var pages := ceili(count/float(panel.WarRoom.PER_PAGE))
 				atlas.news_page = clampi(atlas.news_page+choice,0,maxi(0,pages-1))
 			return
 		"locate":
@@ -526,20 +610,12 @@ func command(key:String):
 			fight.start(game.party(),job)
 			var oaths := game.oaths(champion)
 			if not game.take_oath(oaths[pledge].key,champion): return
-			modal = ""
-			replace_slot = true
-			in_battle = true
-			busy = 0.28
-			transition = 0.3
-			_select(0)
-			_sync()
-			mixer.fx("start")
-			toast_left = 0
+			_deploy()
 		"hex":
 			_battle_action(Vector2i(choice,int(parts[2])))
 			return
 		"unit":
-			if _can_order() and fight.units[choice].alive: _select(choice)
+			if _can_order() and fight.is_player(choice) and fight.units[choice].alive: _select(choice)
 			return
 		"attack","skill":
 			if _can_order() and fight.units[actor].ap>=fight.order_cost(actor,action):

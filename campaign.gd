@@ -81,6 +81,7 @@ const TALENTS := [
 	{"key":"parry", "name":"Parry", "desc":"+5 defense."},
 ]
 
+const Field = preload("res://field_orders.gd")
 const War = preload("res://war.gd")
 const March = preload("res://march.gd")
 const Encounters = preload("res://encounters.gd")
@@ -335,7 +336,7 @@ func oaths(member: int = -1) -> Array:
 
 
 func take_oath(key: String, member: int = -1) -> bool:
-	if march.site < 0 or march.site >= 6 or _sworn or status != "active" or not event.is_empty():
+	if battle.get("kind")=="field" or march.site < 0 or march.site >= 6 or _sworn or status != "active" or not event.is_empty():
 		return false
 	if key == "champion" and member != -1 and _member(member).is_empty():
 		return false
@@ -884,29 +885,69 @@ func _prefer_new_relics(items: Array) -> void:
 			items[i] = replacement
 
 
+# Accept only a fresh choice against live participants. Only deployment
+# interrupts the march. Reviewing either side is free, even in an ambush.
+func begin_field(op:Dictionary, fight:Combat) -> bool:
+	if _blocked() or not op.get("target") is int:
+		return false
+	if op not in Field.choices(war,op.target,_seed) or not Field.close(war,march.pos,op):
+		return false
+	March.stop(self)
+	var troops := party()
+	if contacts.support==op.enemy_name:
+		# A hired company will not help us attack its own soldiers.
+		troops = Strategy.prepare(self,roster.duplicate(true))
+	fight.start(troops,op)
+	battle = fight.dump()
+	return true
+
+
+func _field_hours() -> String:
+	# The combat result has been committed. Only then may the world move
+	# again. No travel healing when fighting through midnight.
+	var warning := ""
+	for hour in Field.HOURS:
+		War.tick(war)
+		if war.hour%24 == 0:
+			var cargo:bool = strategy.freight>=0
+			food += March._discount(roster.size(),march.forced)
+			march.forced = 0
+			warning += _day(0,0,false)
+			if cargo and strategy.freight<0: warning += " Cargo overdue."
+			_restock()
+	return warning
+
+
 func finish_battle(report: Dictionary) -> String:
 	if status != "active" or not event.is_empty() or not _valid_report(report):
 		return "Invalid battle report."
+	var field:bool = battle.get("kind")=="field"
+	if field and not Field.valid(war,march,_seed,battle.get("operation")):
+		return "This battle is no longer active."
+	var mission:Dictionary = battle.operation if field else {}
 	var pledge := current_oath()
 	_sworn = false
 	oath = "none"
 	_oath_member = -1
 	battle = {}
-	var mission := contract(location)
-	if not mission.available:
-		return mission.reason
+	if not field:
+		mission = contract(location)
+		if not mission.available: return mission.reason
 	var victory: bool = report.result == "victory"
 	var retreat: bool = report.result == "retreat"
 	last_loot = []
 	last_loot_kept = _keep_oath(pledge, report)
 	var result := ""
 	if victory:
-		_wins[location] += 1
+		if not field:
+			_wins[location] += 1
+			_repute(mission.faction, 1)
 		gold += mission.reward
 		fame += mission.fame
-		_repute(mission.faction, 1)
-		_spirits(6)
-		result = "Victory! +%d gold and +%d renown." % [mission.reward, mission.fame]
+		_spirits(6 if not field else (0 if mission.penalty else 3))
+		result = "Victory! +%d gold" % mission.reward
+		if mission.fame: result += " and +%d renown"%mission.fame
+		result += "."
 	elif retreat:
 		_spirits(-7)
 		result = "Retreat. −7 morale."
@@ -925,15 +966,23 @@ func finish_battle(report: Dictionary) -> String:
 			_spirits(-pledge.penalty)
 			result += " Oath broken. −%d morale." % pledge.penalty
 	Encounters.settle(self)
-	if victory:
+	if field:
+		result += " " + Field.settle(self,mission,report)
+	elif victory:
 		War.support(war, location, war.owners[location], 9)
 		if mission.kind == "final": war.freed = true
 	result += Strategy.settle(self, victory)
 	# Pay the original muster, before wounds or promotion affect the payroll.
-	result += _day(0, 0)
-	_restock()
+	if field:
+		result += _field_hours()
+	else:
+		result += _day(0, 0)
+		_restock()
 	if victory:
-		var spoils := Catalog.loot(location, mission.difficulty, last_loot_kept, mission.seed)
+		# Reserve guaranteed Jarl relics for the story. Field loot belongs
+		# to the nearest battlefield, never the last town we visited.
+		var tier:int = mini(4,mission.difficulty) if field else mission.difficulty
+		var spoils := Catalog.loot(mission.site, tier, last_loot_kept, mission.seed)
 		_prefer_new_relics(spoils)
 		_issue(spoils)
 		var names: PackedStringArray = []
@@ -963,7 +1012,7 @@ func finish_battle(report: Dictionary) -> String:
 			result += " %s gained a scar." % s.name
 		if victory and u.get("hits") is int:
 			Armory.Progression.practice(s, u.hits)
-		if victory and _experience(s, 45 + 5 * mission.difficulty + u.kills * 14):
+		if victory and _experience(s, (26 if field else 45) + 5 * mission.difficulty + u.kills * 14):
 			promoted.append(s.name)
 		survivors.append(s)
 	roster = survivors
@@ -977,7 +1026,7 @@ func finish_battle(report: Dictionary) -> String:
 		if mission.kind == "final":
 			status = "won"
 			result = "The oath is fulfilled. The prisoners walked free at dawn."
-		else:
+		elif not field:
 			_next_event()
 	_campfire()
 	return _note(result)
@@ -1010,7 +1059,9 @@ func _valid_save(data: Dictionary, legacy: bool = false) -> bool:
 			return false
 	if data.location < 0 or data.location >= sites.size() or data.wins.size() != sites.size():
 		return false
-	if not Strategy.valid(data.strategy, data.location, data.day, not data.battle.is_empty() or data.sworn):
+	var field:bool = data.battle.get("kind")=="field"
+	var contract_battle:bool = data.sworn or (not data.battle.is_empty() and not field)
+	if not Strategy.valid(data.strategy, data.location, data.day, contract_battle):
 		return false
 	if not War.valid(data.war) or not March.valid(data.march) or not Encounters.valid(data.contacts):
 		return false
@@ -1018,7 +1069,9 @@ func _valid_save(data: Dictionary, legacy: bool = false) -> bool:
 		return false
 	if data.march.site >= 0 and data.march.site != data.strategy.position:
 		return false
-	if (data.sworn or data.battle) and data.march.site != data.location:
+	if field and (data.sworn or not Field.valid(data.war,data.march,data.seed,data.battle.get("operation"))):
+		return false
+	if contract_battle and data.march.site != data.location:
 		return false
 	for victories in data.wins:
 		if not victories is int or victories < 0:
@@ -1086,8 +1139,10 @@ func _valid_save(data: Dictionary, legacy: bool = false) -> bool:
 			return false
 		var deployed := 0
 		for u in data.battle.units:
-			if u.team != 0:
+			if u.team != 0 or (field and u.party_id==-1):
 				continue
+			if field and (u.id!=deployed or deployed>=data.roster.size() or u.party_id!=data.roster[deployed].id):
+				return false
 			if not ids.get(u.party_id, false):
 				return false
 			ids[u.party_id] = false

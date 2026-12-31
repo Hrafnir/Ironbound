@@ -461,23 +461,30 @@ static func _force(w:Dictionary,p:Dictionary) -> int:
 				break
 	return total*(73+_roll(w,56))
 
-static func _resolve(w:Dictionary,winner:Dictionary,loser:Dictionary):
-	w.battles += 1
-	winner.enemy = -1
-	winner.fight = 0
-	loser.enemy = -1
-	loser.fight = 0
-	var loss:int = maxi(1,loser.strength*(24+_roll(w,24))/100)
-	winner.strength = maxi(4,winner.strength-loss)
+static func _spoils(w:Dictionary,winner:Dictionary,loser:Dictionary) -> String:
 	var verb := "routed"
 	if loser.kind=="caravan":
 		verb = "plundered"
 		w.robberies += 1
-		winner.strength = mini(50,winner.strength+9)
+		if winner: winner.strength = mini(50,winner.strength+9)
 		w.treasury[loser.faction] = maxi(0,w.treasury[loser.faction]-12)
 	elif loser.kind=="bandit":
 		verb = "scattered"
-		w.treasury[winner.faction] = mini(350,w.treasury[winner.faction]+10)
+		if winner: w.treasury[winner.faction] = mini(350,w.treasury[winner.faction]+10)
+	return verb
+
+static func _disengage(a:Dictionary,b:Dictionary):
+	a.enemy = -1
+	a.fight = 0
+	b.enemy = -1
+	b.fight = 0
+
+static func _resolve(w:Dictionary,winner:Dictionary,loser:Dictionary):
+	w.battles += 1
+	_disengage(winner,loser)
+	var loss:int = maxi(1,loser.strength*(24+_roll(w,24))/100)
+	winner.strength = maxi(4,winner.strength-loss)
+	var verb := _spoils(w,winner,loser)
 	_news(w,"%s %s %s."%[winner.name,verb,loser.name])
 	var recovery := 15+_roll(w,25)
 	if loser.kind=="army":
@@ -561,6 +568,87 @@ static func _siege(w:Dictionary,i:int):
 		siege.strength = leader.strength
 	if siege.progress>=100 or (w.garrison[i]==0 and siege.progress>=40):
 		_capture(w,i,leader)
+
+# Each fallen guest fighter represents five troops on the campaign map.
+# Only a decisive result can disperse a party. A withdrawn company leaves
+# the surviving forces to finish their fight on the regular world clock.
+static func _casualties(w:Dictionary,p:Dictionary,losses:int):
+	p.strength = maxi(1,p.strength-losses*5)
+	for siege in w.sieges:
+		if siege.get("leader",-1)==p.id: siege.strength = p.strength
+
+static func _rout(w:Dictionary,p:Dictionary,losses:int):
+	for i in 6:
+		if w.sieges[i].get("leader",-1)==p.id:
+			# The relief should last even if another column is already at the gate.
+			w.truce[i] = w.hour+24
+	scatter(w,p.id,36+4*losses)
+
+static func _field_result(w:Dictionary,ally:Dictionary,enemy:Dictionary,result:String,allied_losses:int,enemy_losses:int) -> String:
+	if ally: _casualties(w,ally,allied_losses)
+	_casualties(w,enemy,enemy_losses)
+	if result=="retreat":
+		return "The Grey Wolves withdrew. The clash continues." if ally else "The Grey Wolves broke off the attack."
+	w.battles += 1
+	if not ally and result=="defeat":
+		return "%s held the field."%enemy.name
+	var winner := ally if result=="victory" else enemy
+	var loser := enemy if result=="victory" else ally
+	if ally: _disengage(ally,enemy)
+	var verb := _spoils(w,winner,loser)
+	_rout(w,loser,enemy_losses if result=="victory" else allied_losses)
+	if winner and winner.hunt!=-1: _order(winner,winner.target,winner.action)
+	var name_text:String = winner.name if winner else "The Grey Wolves"
+	return "%s %s %s."%[name_text,verb,loser.name.replace("The ","the ")]
+
+static func _siege_result(w:Dictionary,site:int,leader:Dictionary,assault:bool,result:String,attack_losses:int,guard_losses:int) -> String:
+	_casualties(w,leader,attack_losses)
+	if w.garrison[site]>0:
+		w.garrison[site] = maxi(1,w.garrison[site]-guard_losses*5)
+	if result=="retreat":
+		return "The Grey Wolves withdrew from the siege of %s."%NAMES[site]
+	w.battles += 1
+	if (result=="victory")==assault:
+		# A separate field engagement may still be in progress outside the
+		# walls. It is not a second tactical victory over that relief force.
+		_capture(w,site,leader)
+		if site==5 and not w.freed: return "Wolfscar’s outer wall fell. The Jarl still holds the keep."
+		return "%s captured %s."%[FACTIONS[leader.faction],NAMES[site]]
+	_rout(w,leader,attack_losses)
+	return "The siege of %s was lifted."%NAMES[site]
+
+## Commit a tactical report to the frozen world. No clock advance, player
+## payments or standing changes here. Ignore stale or mismatched operations.
+static func intervene(w:Dictionary, op:Dictionary, result:String, allied_losses:int = 0, enemy_losses:int = 0) -> String:
+	if result not in ["victory","defeat","retreat"]: return ""
+	if not op.get("ally",-1) is int or not op.get("enemy",-1) is int: return ""
+	var ally := party(w,op.get("ally",-1))
+	var enemy := party(w,op.get("enemy",-1))
+	allied_losses = clampi(allied_losses,0,24)
+	enemy_losses = clampi(enemy_losses,0,24)
+	var text := ""
+	match op.get("mode"):
+		"attack","clash":
+			if not enemy or not enemy.strength: return ""
+			if op.mode=="clash":
+				if not ally or not ally.strength or not ally.fight or not enemy.fight: return ""
+				if ally.enemy!=enemy.id or enemy.enemy!=ally.id: return ""
+			elif op.get("ally",-1)!=-1 or enemy.fight:
+				return ""
+			text = _field_result(w,ally,enemy,result,allied_losses,enemy_losses)
+			_news(w,text)
+		"siege":
+			if not _number(op,"site",0,5) or not op.get("assault") is bool: return ""
+			var siege:Dictionary = w.sieges[op.site]
+			if not siege: return ""
+			var leader := ally if op.assault else enemy
+			if not leader or not leader.strength or leader.id!=siege.leader: return ""
+			if op.get("enemy" if op.assault else "ally",-1)!=-1: return ""
+			text = _siege_result(w,op.site,leader,op.assault,result,
+				allied_losses if op.assault else enemy_losses,enemy_losses if op.assault else allied_losses)
+			# _capture and scatter each write their own detailed dispatch.
+			if result=="retreat": _news(w,text)
+	return text
 
 ## Public action for contracts, humanitarian aid and rival companies.
 static func support(w:Dictionary,site:int,faction:int,amount:int) -> String:

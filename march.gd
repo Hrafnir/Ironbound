@@ -32,6 +32,14 @@ static func valid(m: Dictionary) -> bool:
 		return false
 	if m.chase != -1 and (m.chase < 1 or m.chase > War.COLUMNS.size() or not m.moving):
 		return false
+	if m.has("intent"):
+		var a = m.intent
+		if not m.moving or not a is Dictionary or not a.get("target") is int or not a.get("side") is int:
+			return false
+		if a.target==0 or a.target < -6 or a.target>War.COLUMNS.size() or a.side not in [-1,0,1]:
+			return false
+		if a.get("mode") not in ["attack","clash","siege"] or not a.get("opponent") is int:
+			return false
 	if not _land(m.pos) or (m.site >= 0 and m.pos != Geo.PLACES[m.site]):
 		return false
 	if m.pace < 0 or m.pace >= PACE.size() or m.forced < 0 or m.forced >= HOURS:
@@ -191,6 +199,7 @@ static func start(g, pos: Vector2, pace: int = 0, site: int = -1) -> String:
 	var m: Dictionary = g.march
 	m.site = -1
 	m.moving = true
+	m.erase("intent")
 	m.chase = -1
 	m.pace = pace
 	m.dest = route.site
@@ -213,6 +222,7 @@ static func redirect(g, pos: Vector2) -> String:
 static func stop(g) -> void:
 	var m: Dictionary = g.march
 	m.moving = false
+	m.erase("intent")
 	m.chase = -1
 	m.path = PackedVector2Array()
 	m.steps = PackedInt32Array()

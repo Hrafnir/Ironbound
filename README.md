@@ -2,7 +2,7 @@
 
 Lead the Grey Wolves in a single-player mercenary RPG made in Godot 4.8. The Jarl holds the mountain pass, your soldiers expect pay tomorrow, and Runa’s brother is in the cells at Wolfscar.
 
-**Version 0.5.0** brings a pausable world map to the campaign. While you hunt bandits in Stoneford, a rival company might break the siege of Brookstead or sell its swords to the other side. You decide when to march, whom to supply and which contracts to fight on the turn-based battlefield.
+**Version 0.6.0** lets you fight the battles you see on the world map. Ride to a caravan’s defense, raid it for provisions or help a faction capture a city. You command the Grey Wolves in turn-based combat. Allied troops fight beside you, and their losses carry over to the campaign.
 
 [**Play Ironbound in your browser**](https://hrafnir.github.io/Ironbound/) · [Download the game](https://github.com/Hrafnir/Ironbound/releases/latest)
 
@@ -12,13 +12,23 @@ Lead the Grey Wolves in a single-player mercenary RPG made in Godot 4.8. The Jar
 
 **[Play online](https://hrafnir.github.io/Ironbound/)** in a desktop browser with WebGL 2 and a mouse. Each player has a separate campaign in their browser profile. Clearing site data or playing in private mode can erase progress. Desktop and browser saves are separate.
 
-**Offline browser** — Extract the entire [browser ZIP](https://github.com/Hrafnir/Ironbound/releases/download/v0.5.0/Ironbound-0.5.0-Browser.zip) and open **Play Ironbound.html**. Keep the assets folder beside it. Support for local files varies by browser.
+**Offline browser** — Extract the entire [browser ZIP](https://github.com/Hrafnir/Ironbound/releases/download/v0.6.0/Ironbound-0.6.0-Browser.zip) and open **Play Ironbound.html**. Keep the assets folder beside it. Support for local files varies by browser.
 
 **Godot desktop** — Import **project.godot** into Godot 4.8 and press **F5**. You can also download **Ironbound.pck** from Releases and run `godot --main-pack Ironbound.pck` using Godot 4.8.
 
-The game keeps a single campaign in `user://ironbound.save`. It records your route and position, the war, hired support, active oath and tactical battle, even during an enemy turn. On macOS the desktop save is under `~/Library/Application Support/Godot/app_userdata/Ironbound/`. Starting a new campaign replaces that save after confirmation.
+The game keeps a single campaign in `user://ironbound.save`. It records your route, the side you picked on the march, the war, hired support, active oath and tactical battle, even during an allied or enemy turn. On macOS the desktop save is under `~/Library/Application Support/Godot/app_userdata/Ironbound/`. Starting a new campaign replaces that save after confirmation.
+
+**Saves from 0.5.0 are compatible**, including archived campaigns. You can continue your current war without starting over.
 
 **Upgrading from 0.4.0 or earlier?** The war begins at midnight on your current campaign day. The company resumes at its last town or frontier post and keeps its equipment, injuries, training, pacts, cargo and unfinished battles. Veterans from before the training system receive unspent points and a choice of memory. Back up your save before upgrading if you plan to return to an older version.
+
+## Try a field battle on day one
+
+1. Start in **Stoneford** and press **Space** to let time pass without marching. After one hour the clock pauses when the **Royal Grain Train** and **The Ragged Sons** clash nearby.
+2. Open **Battles** above the map and select the clash. Click each banner to compare objectives, rewards and changes to your standing.
+3. Choose the caravan and press **Fight for Royal Grain Train**. Keep the wagonmaster alive for five rounds or defeat the attackers. You can also choose the bandits and try to take the cargo.
+
+![Choosing whether to protect the grain caravan or join the raiders](screenshots/ChooseSide.png)
 
 ## Your first contract
 
@@ -55,6 +65,36 @@ Drag the map to pan, scroll to zoom and click the percentage between **−** and
 
 At midnight, pay wages and feed the company. A normal day costs one ration per mercenary. The four starting Wolves need 21 gold and four rations a day. A missed payroll or food shortage costs 15 morale each. If morale reaches zero or the last mercenary dies, the company disbands. **Camping and fighting a contract each advance the war by a full day.**
 
+## Fighting on the world map
+
+| Order | How to start | Reach |
+| --- | --- | --- |
+| Attack a party | Select a banner and choose **Attack bandits**, **Attack army**, **Attack company** or **Raid caravan**. Review the target and press **Fight battle**. | 95 steps from the target |
+| Join a clash | Open **Battles** or click the crossed swords on the map. Select either side, then press **Fight for** the company you chose. | 140 steps from either party |
+| Join a siege | Select a besieged city and click **Join siege**, or select the siege in **Battles**. Choose the defenders or attackers. | 140 steps from the city |
+
+**Battles** lists active fights by distance, with hours left for clashes and progress for sieges. While you wait in place, a new fight within reach pauses the clock. If you are too far away, **Intercept party**, **March to battle** or **March to siege** starts a forced march. Time passes on the road. A moving party can get away and a siege can end before you arrive. When you get within reach the clock pauses so you can confirm, change sides or back out.
+
+**Gold rings mark allies.** Hover over a fighter to check their health and gear. Only the Grey Wolves take your orders or swap positions. When you end your turn, allied troops act on their own before the enemy.
+
+### At the gates
+
+The gold hex marks the gate. Stone walls block movement and shots. The battlements on either side offer high ground.
+
+* **Attackers** win by occupying the gate through the enemy turn or defeating the garrison. A win hands the city to the attacking faction.
+* **Defenders** can lift the siege by eliminating the attackers or holding out for six rounds. If the enemy takes the gate, retake it on your next turn or lose the city.
+* At **Wolfscar**, the outer walls can fall, but only the campaign contract can free the prisoners.
+
+![The Grey Wolves and allied troops fighting over the gate between stone battlements](screenshots/Gate.png)
+
+### Pay and consequences
+
+Fighting stops your march. Each tactical field battle advances the war by **three hours**, even if you retreat. Wages and rations come due only if those hours cross midnight. A victory pays gold and grants local gear and experience. Retreat costs seven morale and leaves wounds in place.
+
+You can lose one point of standing with the opposing faction even if you retreat or lose. A victory can earn one point with the faction you helped. If you withdraw, the surviving forces can continue fighting.
+
+**Raiding a caravan costs five morale whatever the outcome.** That penalty stacks with the cost of retreat or defeat. Kill the wagonmaster by the end of round seven to win gold, gear and 12 rations. A raid earns no renown.
+
 ## The war room
 
 Press **G** or click the latest dispatch to check the front. The Crown wears red, the Commons blue and the Church gold. Each banner shows the faction’s treasury and holdings. Select one of the six city rows to locate it on the map. Use **Older** and **Newer** to read six dispatches at a time.
@@ -65,16 +105,16 @@ Armies muster, pursue enemies and lay siege. Caravans supply the garrisons, band
 
 At a city, choose **Fortify** to spend 32 gold on reinforcements and supplies. During a siege, this also pushes the attackers back. **Aid siege** costs 36 gold and strengthens the attackers instead. Helping one side can cost standing with the other. Winning a local contract reinforces the current owner.
 
-**Meet a party on the road.** Select its banner to see its strength and destination. Choose **Follow and intercept** to pursue it. Your company stops when it gets within 70 steps. Parties already fighting are unavailable. After an encounter, wait 24 hours before dealing with that same party again. The two city aid orders share a separate 24-hour wait in each city.
+**Meet a party on the road.** Select its banner to see its strength and destination. Choose **Follow** to get within 70 steps for trade, hiring or a quick skirmish. Parties already fighting offer a chance to join the battle. Roadside actions have a 24-hour wait per party. The two city aid orders share a separate 24-hour wait in each city.
 
 | Party | Your options |
 | --- | --- |
 | Field army | Give six rations to reinforce its ranks and gain standing with its faction. |
 | Caravan | Buy 12 rations for 13 gold, sell eight for seven gold or pay the surgeon 18 gold to heal up to 14 health per mercenary. |
-| Mercenary company | Pay the company to attack or defend a city for its faction, or hire support for your next tactical battle. Hired support grants everyone +5 accuracy and +3 defense. |
-| Bandits | Drive them off for renown, rob their camp for gold or slip away. The odds reflect both sides’ strength, including your gear and wounds. A loss costs health and morale. |
+| Mercenary company | Pay the company to attack or defend a city for its faction, or hire support for your next tactical battle. Hired support grants everyone +5 accuracy and +3 defense. Attacking that company forfeits its support. |
+| Bandits | Choose **Auto · Drive off** for renown, **Auto · Rob camp** for gold or **Slip away** for safe passage. The odds reflect both sides’ strength, including your gear and wounds. An automatic loss costs health and morale. |
 
-Bandits can intercept a march. The clock pauses while you choose a response. Roadside skirmishes resolve immediately and leave your hired battle support available. Slipping away normally costs one ration per mercenary, or morale if you lack provisions.
+Bandits can intercept a march. The clock pauses while you choose a response. **Attack bandits** opens a tactical battle where killing the chief scatters the camp. **Auto** resolves the skirmish immediately and leaves hired battle support available. Slipping away normally costs one ration per mercenary, or morale if you lack provisions.
 
 ## The road to Wolfscar
 
@@ -130,7 +170,8 @@ Each victory brings two to four pieces. A kept oath adds a local reward. More di
 | Drag / WASD / arrow keys | Pan the map |
 | Mouse wheel / + / − | Zoom the map |
 | F / Home | Find and follow the company on the map |
-| G | Open the war room |
+| Battles | List active clashes and sieges and choose a side |
+| G | Open the war room and read dispatches |
 | I | Open or close inventory between battles |
 | V | Inspect a mercenary in inventory or on your turn in battle |
 | 1–6 | Choose a mercenary on the map, in inventory or in battle |
@@ -156,6 +197,10 @@ godot --headless -s res://tests/catalog_test.gd
 godot --headless --fixed-fps 60 -s res://tests/progression_test.gd
 godot --headless -s res://tests/war_test.gd
 godot --headless -s res://tests/encounters_test.gd
+godot --headless -s res://tests/intervention_test.gd
+godot --headless -s res://tests/field_combat_test.gd
+godot --headless -s res://tests/field_campaign_test.gd
+godot --headless --fixed-fps 60 -s res://tests/field_ui_test.gd
 godot --headless -s res://tests/migration_test.gd
 godot --headless -s res://tests/march_test.gd
 godot --headless --fixed-fps 60 -s res://tests/strategy_test.gd
@@ -169,6 +214,8 @@ godot --headless --export-pack Desktop ../Ironbound.pck
 ```
 
 The war test simulates four 30-day campaigns. Append `-- --long` to run 24. The march test covers 720 routes, pursuit, payroll and saves in transit. The encounter test covers trade, reinforcements, ambushes and hired support. The overland test exercises mouse and keyboard controls, intercepting a caravan and reloading a pursuit. The strategy test checks the frontier posts, cargo and tactical bonuses.
+
+The intervention test checks how casualties, retreats and victories change the war. The field combat test covers allied turns, objectives and both sides of clashes and sieges. The field campaign test checks rewards, injuries, midnight payroll and archived 0.5 saves when available. The field UI test clicks through attacks, ambushes, side selection, pursuit, reloads and battles that end before arrival.
 
 The migration test creates sample saves, continues unfinished battles and checks that malformed saves leave the running campaign intact. It also reads historical fixtures if present. Append `-- --generated-only` to skip those files.
 

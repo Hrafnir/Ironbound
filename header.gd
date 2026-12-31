@@ -11,7 +11,9 @@ func _draw():
 	draw_polyline(banner,BRASS,2,true)
 	draw_texture_rect(WOLF,Rect2(25,6,63,64),false)
 	tx("IRONBOUND",111,48,31,PALE,title,235,L,true)
-	if ui.in_battle:
+	if ui.in_battle and f.kind == "field":
+		_field()
+	elif ui.in_battle:
 		var job := g.contract(g.location)
 		tx(job.name,400,47,27,PALE,title,300)
 		icon("battle",371,38,28)
@@ -45,3 +47,56 @@ func _draw():
 		else:
 			icon(["book","silent" if ui.muted else "sound","","menu"][i],x,37,28)
 	line(1307,18,1307,56,EDGE)
+
+
+func _field():
+	var op: Dictionary = f.operation
+	var label := "Field attack" if op.mode == "attack" else "Field battle"
+	var symbol := "battle"
+	var limit := 0
+	if op.mode == "siege":
+		label = "Siege assault" if op.assault else "Siege defense"
+		symbol = "cover"
+		if not op.assault:
+			limit = Combat.DEFEND_ROUNDS
+	elif op.ally_kind == "caravan":
+		label = "Caravan defense"
+		symbol = "armor"
+		limit = Combat.HOLD_ROUNDS
+	elif op.enemy_kind == "caravan":
+		label = "Caravan raid"
+		symbol = "shop"
+		limit = Combat.CONVOY_ROUNDS
+	line(337,18,337,56,EDGE)
+	icon(symbol,370,38,29)
+	tx("%s   ·   %d H"%[label.to_upper(),Campaign.Field.HOURS],397,28,14,GOLD,small,315)
+	tx(op.name,397,58,24,PALE,title,315)
+	line(730,18,730,56,EDGE)
+	var rounds := "%d / %d" % [f.round_no,limit] if limit and f.round_no<=limit else str(f.round_no)
+	tx("ROUND",739,28,14,GOLD,small,120,C)
+	tx(rounds,739,58,25,PALE,title,120,C)
+	line(868,18,868,56,EDGE)
+	if op.mode=="siege" and not op.assault and f.turn==0 and not f.result:
+		var holder := f.unit_at(f.gate)
+		if holder>=0 and f.units[holder].team==1:
+			tx("Enemy at the gate",886,33,19,CORAL,strong,404)
+			tx("Retake it before the enemy acts again.",886,56,18,TEXT,strong,404)
+			return
+	# Keep the entire victory condition visible, including a second clause
+	# that can decide a siege even when both armies still have troops.
+	var text: String = f.objective
+	if strong.get_string_size(text,L,-1,19).x <= 404:
+		tx(text,886,45,19,TEXT,strong,404)
+	else:
+		var split := text.find(". ")
+		if split >= 0:
+			split += 1
+		else:
+			split = text.find(" or ")
+			if split < 0:
+				split = text.find(" ",text.length()/2-3)
+		if split > 0:
+			tx(text.left(split),886,33,18,TEXT,strong,404)
+			tx(text.substr(split+1),886,56,18,TEXT,strong,404)
+		else:
+			tx(text,886,45,19,TEXT,strong,404)

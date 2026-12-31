@@ -3,6 +3,7 @@ extends "res://canvas.gd"
 ## only in whole hours. Rendering interpolates the distance between ticks.
 const Geo = preload("res://geography.gd")
 const Strategy = preload("res://strategy.gd")
+const Field = preload("res://field_orders.gd")
 const War = preload("res://war.gd")
 const March = preload("res://march.gd")
 const Contact = preload("res://encounters.gd")
@@ -30,6 +31,7 @@ var held := 0
 var view_plan := {}
 var last_key := []
 var news_page := 0
+var active_fronts := false
 var ledger := false
 var shifts := {}
 
@@ -167,12 +169,68 @@ func _ground(at:Vector2):
 			return
 	_walk(point,-1)
 
+# Interception is an order to catch up, never consent to start a fight.
+# The target and intended side survive a pause, a roadblock and a reload.
+func approach(op:Dictionary, side:int):
+	if caught: return
+	var point := Field.point(g.war,g.march.pos,op)
+	var town:int = op.site if op.mode=="siege" else -1
+	var reason := March.start(g,point,2,town)
+	if reason:
+		ui.say(reason)
+		return
+	chasing = maxi(-1,op.target)
+	g.march.chase = chasing
+	g.march.intent = {"target":op.target, "side":side, "mode":op.mode, "opponent":op.enemy}
+	pace = 2
+	follow = true
+	ui.toast_left = 0
+	ui.mixer.fx("travel")
+	_resume()
+	ui._store()
+
+
+func _arrived_at_fight(intent:Dictionary) -> bool:
+	var options := Field.choices(g.war,intent.target,g._seed)
+	var changed:bool = not options or options[0].mode!=intent.mode
+	if not changed and intent.mode in ["clash","siege"]:
+		changed = options[0].enemy!=intent.opponent
+	if not options or changed and intent.mode!="attack":
+		_stop()
+		ui.say("The siege is over." if intent.mode=="siege" else ("The battle ended before you arrived." if intent.mode=="clash" else "The party has scattered."))
+		return true
+	var op:Dictionary = options[0]
+	if not Field.close(g.war,g.march.pos,op):
+		if changed:
+			_stop()
+			ui.say("The target entered another battle. Choose a side before continuing.")
+			ui.open_field(op.target)
+			return true
+		return false
+	_stop()
+	ui.open_field(op.target,-1 if changed else intent.side)
+	return true
+
+
 func _hour():
 	last_pos.clear()
 	last_player = g.march.pos
 	for p in g.war.parties:
 		if p.strength: last_pos[p.id] = p.pos
-	if chasing>0:
+	var intent:Dictionary = g.march.get("intent",{})
+	if intent and _arrived_at_fight(intent): return
+	if intent and intent.mode=="attack":
+		var next:Vector2 = War.party(g.war,intent.target).pos
+		if next!=g.march.path[-1]:
+			var reason := March.start(g,next,2)
+			if reason:
+				_stop()
+				ui.say(reason)
+				return
+			g.march.chase = chasing
+			g.march.intent = intent
+			destination = next
+	elif not intent and chasing>0:
 		var mark := War.party(g.war,chasing)
 		if not mark or not mark.strength:
 			_stop()
@@ -184,12 +242,18 @@ func _hour():
 			ui.say(err)
 			return
 		if g.march.moving: g.march.chase = chasing
+	# Give a waiting captain time to react, without interrupting a march.
+	var nearby := {}
+	if not g.march.moving:
+		for row in Field.active(g.war,g.march.pos): nearby[row.id] = true
+	var was_waiting:bool = not g.march.moving
 	var result := March.tick(g)
 	if g.status!="active":
 		pause()
 		ui._pending()
 		return
-	if chasing>0:
+	if intent and _arrived_at_fight(intent): return
+	if not intent and chasing>0:
 		var mark := War.party(g.war,chasing)
 		if mark.strength<=0:
 			_stop()
@@ -211,6 +275,12 @@ func _hour():
 		caught = true
 		ui.say("Bandits block the road. Choose your response.")
 		return
+	if not result and was_waiting:
+		for row in Field.active(g.war,g.march.pos):
+			if row.id not in nearby and row.distance<=Field.BATTLE_REACH:
+				pause()
+				ui.say("%s and %s are fighting nearby. Open Battles to join."%[row.first,row.second])
+				return
 	if result:
 		pause()
 		recenter()
@@ -301,7 +371,7 @@ func handle(event)->bool:
 	return false
 
 func command_map(action:String,choice:int)->bool:
-	if caught and action not in ["contact","zoom","audio","full","help","menu","quit","back","home_map"]:
+	if caught and action not in ["engage","contact","zoom","audio","full","help","menu","quit","back","home_map"]:
 		ui.say("Choose a response to the ambush.")
 		return true
 	match action:
@@ -322,8 +392,9 @@ func command_map(action:String,choice:int)->bool:
 		"pace":
 			if choice in [0,1,2]: pace = choice
 		"travel": _walk(destination,ui.place)
-		"war":
+		"war","fronts":
 			pause()
+			active_fronts = action=="fronts"
 			news_page = 0
 			ui.open("war")
 		"ledger": ledger = not ledger

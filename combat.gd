@@ -50,6 +50,56 @@ const DIRECTIONS := [
 	[Vector2i(-1, 0), Vector2i(1, 0), Vector2i(0, -1), Vector2i(1, -1), Vector2i(0, 1), Vector2i(1, 1)]
 ]
 
+# The gatehouse overlooks a single covered road. The defenders always
+# deploy on their own side of the wall, regardless of who hired the Wolves.
+const GATEHOUSE := [
+	"....m.rh..", "....m.rh..", "...c..hh..", "......c...",
+	"...c..hh..", "....m.rh..", "....m.rh..",
+]
+const CART_ROAD := [
+	"...rh..m..", "...cc..h..", "...m..c...", "..........",
+	"...c..m...", "..h..cc...", "..m..hr...",
+]
+const FIELD_MAPS := {
+	"bandit":["...hr..c..","..h..m....","....r.h...","...c..c...","...m..r...","....h.h...","..r..m...."],
+	"mercenary":["...hh.....","..c..r....","....m.h...","...c..c...","...h.m....","....r..c..",".....hh..."],
+	"army":["...h..h...","...c..c...","....mm....","..........","....mm....","...c..c...","...h..h..."],
+}
+# Slots in a detachment are drawn from the left. Slot zero is the leader.
+const COMPANIES := {
+	"army":{
+		"weapons":["sword","spear","bow","sword","spear","bow","axe"],
+		"names":["Captain","Pikeman","Longbowman","Man-at-arms","Lancer","Arbalester","Sergeant"],
+		"armor":5, "accuracy":0, "hp":2, "max":7},
+	"mercenary":{
+		"weapons":["axe","bow","spear","sword","bow","axe","spear"],
+		"names":["Free captain","Outrider","Pikeman","Duelist","Bowyer","Hewer","Veteran"],
+		"armor":1, "accuracy":4, "hp":0, "max":6},
+	"bandit":{
+		"weapons":["axe","sword","bow","axe","bow","spear","sword"],
+		"names":["Bandit chief","Footpad","Poacher","Woodcutter","Hunter","Outlaw","Brigand"],
+		"armor":-3, "accuracy":-2, "hp":0, "max":6},
+	"caravan":{
+		"weapons":["spear","sword","bow","spear","axe","bow","sword"],
+		"names":["Wagonmaster","Escort","Lookout","Drover","Teamster","Bowman","Retainer"],
+		"armor":-2, "accuracy":-2, "hp":-2, "max":5},
+	"garrison":{
+		"weapons":["spear","bow","sword","spear","bow","sword","axe"],
+		"names":["Castellan","Bowman","Gate guard","Watchman","Arbalester","Sergeant","Axeman"],
+		"armor":3, "accuracy":0, "hp":1, "max":7},
+}
+# Two field armies can meet on the same board. Distinct ranks keep
+# their casualties and orders legible in the battle log.
+const ARMY_NAMES := {
+	1:["Reeve","Militiaman","Huntsman","Freeman","Levyman","Fowler","Forester"],
+	2:["Preceptor","Warden","Marksman","Templar","Halberdier","Crossbowman","Lay brother"],
+}
+const DEFEND_ROUNDS := 6
+const CONVOY_ROUNDS := 7
+var operation: Dictionary = {}
+var allies_acting := false
+var gate := Vector2i(-1, -1)
+var _ai_actor := -1
 var units: Array[Dictionary] = []
 var tiles: Dictionary = {}
 var events: Array[Dictionary] = []
@@ -62,6 +112,86 @@ var kind := "hunt"
 var _rng := RandomNumberGenerator.new()
 
 
+static func field_objective(op: Dictionary) -> String:
+	if op.mode == "siege":
+		if op.assault:
+			return "Hold the gate through the enemy turn or defeat the garrison"
+		return "Defend for %d rounds. Retake the gate on your next turn or lose" % DEFEND_ROUNDS
+	if op.ally_kind == "caravan":
+		return "Keep the wagonmaster alive for %d rounds or defeat all foes" % HOLD_ROUNDS
+	if op.enemy_kind == "caravan":
+		return "Kill the wagonmaster before the convoy escapes after round %d" % CONVOY_ROUNDS
+	if op.mode == "attack" and op.enemy_kind == "bandit":
+		return "Slay the bandit chief to scatter the camp"
+	return "Defeat " + op.enemy_name
+
+
+func is_player(id: int) -> bool:
+	return id >= 0 and id < units.size() and units[id].team == 0 and units[id].party_id >= 0
+
+
+func _field_map() -> Array:
+	if operation.mode == "siege":
+		gate = Vector2i(6 if operation.assault else 3, 3)
+		var rows := []
+		for row in GATEHOUSE:
+			rows.append(row if operation.assault else row.reverse())
+		return rows
+	if operation.enemy_kind == "caravan" or operation.ally_kind == "caravan":
+		return CART_ROAD
+	return FIELD_MAPS.get(operation.enemy_kind, FIELD_MAPS.army)
+
+
+static func _squad_size(op: Dictionary, allied: bool) -> int:
+	if allied:
+		return 0 if op.ally_kind == "" else clampi(1 + int(op.ally_strength) / 22, 1, 3)
+	var count := 2 + int(op.difficulty) + (0 if op.mode == "attack" else 1)
+	return mini(COMPANIES[op.enemy_kind].max, count)
+
+
+func _detachment(team: int) -> void:
+	var allied := team == 0
+	var faction: String = operation.ally_kind if allied else operation.enemy_kind
+	if faction.is_empty():
+		return
+	var squad: Dictionary = COMPANIES[faction]
+	var strength: int = operation.ally_strength if allied else operation.enemy_strength
+	var tier: int = clampi(1 + strength / 22, 1, 4) if allied else operation.difficulty
+	var count := _squad_size(operation, allied)
+	var names: Array = squad.names
+	if faction == "army":
+		var banner: int = operation.get("ally_faction" if allied else "enemy_faction", -1)
+		names = ARMY_NAMES.get(banner, names)
+	if allied:
+		_note("%s sends %d to fight beside us." % [operation.ally_name, count])
+	for i in count:
+		var weapon: String = squad.weapons[i]
+		var hp: int = 22 + tier * 5 + mini(6, strength / 16) + squad.hp
+		var armor: int = tier * 3 + squad.armor
+		var skill: int = 53 + tier * 4 + squad.accuracy
+		var traits: Array[String] = []
+		if i == 0:
+			hp += 10
+			armor += 4
+			skill += 3
+			if faction == "army": traits.append("rally")
+			if faction == "garrison": traits.append("brace")
+		if weapon == "bow":
+			hp -= 4
+			armor -= 4
+		if faction == "bandit" and weapon != "bow": traits.append("stride")
+		if faction == "mercenary" and weapon == "bow": traits.append("reach")
+		var rank: String = names[i]
+		if allied and operation.ally_kind == operation.enemy_kind and faction != "army":
+			rank = "Allied " + rank.to_lower()
+		_spawn({
+			"name":rank, "leader":i == 0, "weapon":weapon, "portrait":ENEMY_PORTRAIT[weapon],
+			"level":tier, "hp":hp, "max_hp":hp, "armor":maxi(0, armor), "skill":skill,
+			"defense":3 + tier * 2, "power":tier - 1 + (2 if i == 0 else 0),
+			"morale":47 + tier * 5, "traits":traits,
+		}, team, allied)
+
+
 func start(party: Array, mission: Dictionary, seed_value: int = 0) -> void:
 	units.clear()
 	tiles.clear()
@@ -71,15 +201,23 @@ func start(party: Array, mission: Dictionary, seed_value: int = 0) -> void:
 	turn = 0
 	result = ""
 	kind = mission.get("kind", "hunt")
+	operation = mission.duplicate(true) if kind == "field" else {}
+	allies_acting = false
+	_ai_actor = -1
+	gate = Vector2i(-1, -1)
 	_rng.seed = seed_value if seed_value != 0 else int(mission.get("seed", 1))
 	var terrain: Array = MAPS[_rng.randi_range(0, MAPS.size() - 1)]
 	var site := int(mission.get("site",-1))
-	if LOCAL_MAPS.has(site): terrain = LOCAL_MAPS[site]
+	if kind == "field":
+		terrain = _field_map()
+	elif LOCAL_MAPS.has(site):
+		terrain = LOCAL_MAPS[site]
 	for y in HEIGHT:
 		for x in WIDTH:
 			tiles[Vector2i(x, y)] = TERRAIN[terrain[y][x]]
 
 	match kind:
+		"field": objective = field_objective(operation)
 		"raid": objective = "Slay the chieftain"
 		"hold": objective = "Hold for %d rounds or defeat all foes" % HOLD_ROUNDS
 		_: objective = "Defeat all enemies"
@@ -87,6 +225,11 @@ func start(party: Array, mission: Dictionary, seed_value: int = 0) -> void:
 	for member in party:
 		if member.hp > 0 and units.size() < 6:
 			_spawn(member, 0)
+	if kind == "field":
+		_detachment(0)
+		_detachment(1)
+		_check_end()
+		return
 	var difficulty := clampi(int(mission.get("difficulty", 1)), 1, 5)
 	var weapons := ["sword", "axe", "bow", "spear", "axe", "bow"]
 	# Different lines of battle, but the first opponent is always a swordsman.
@@ -111,7 +254,7 @@ func start(party: Array, mission: Dictionary, seed_value: int = 0) -> void:
 	_check_end()
 
 
-func _spawn(data: Dictionary, team: int) -> void:
+func _spawn(data: Dictionary, team: int, guest := false) -> void:
 	var weapon: String = data.get("weapon", "dagger")
 	if weapon.is_empty():
 		weapon = "dagger"
@@ -121,8 +264,20 @@ func _spawn(data: Dictionary, team: int) -> void:
 		if friend.team == team and (friend.weapon == "bow") == rear:
 			rank += 1
 	var x := 1 if rear else 2
-	var y: int = [3, 2, 4, 1, 5, 0, 6][rank]
+	var y: int = [3, 2, 4, 1, 5, 0, 6][rank % HEIGHT]
 	var pos := Vector2i(x if team == 0 else WIDTH - 1 - x, y)
+	if guest:
+		# A full six-person company may already occupy every forward
+		# file. Fill gaps behind them without displacing any player.
+		for row in [3, 2, 4, 1, 5, 0, 6]:
+			pos = Vector2i(x, row)
+			if unit_at(pos) >= 0:
+				pos.x = 3 - x
+			if unit_at(pos) < 0:
+				break
+	if kind == "field" and data.get("leader", false):
+		if (operation.ally_kind if guest else operation.enemy_kind) == "caravan":
+			pos = Vector2i(0 if guest else WIDTH - 1, 3)
 	if kind == "raid" and team == 1 and data.get("leader", false):
 		pos = Vector2i(WIDTH - 1, 3)
 	var capacity := clampi(int(data.get("max_ap", MAX_AP)), 4, MAX_AP)
@@ -207,7 +362,11 @@ func _clear_line(a: Vector2i, b: Vector2i) -> bool:
 
 
 func _can_act(id: int) -> bool:
-	return result == "" and id >= 0 and id < units.size() and units[id].team == turn and units[id].alive
+	if result != "" or id < 0 or id >= units.size() or not units[id].alive:
+		return false
+	if kind == "field":
+		return is_player(id) if turn == 0 else id == _ai_actor
+	return units[id].team == turn
 
 
 func _adjacent_to(p: Vector2i, team: int, exclude: int = -1) -> bool:
@@ -544,23 +703,34 @@ func _check_end() -> void:
 	var friends := 0
 	var foes := 0
 	var leader_alive := false
+	var escort_alive := false
 	for unit in units:
 		if not unit.alive:
 			continue
 		if unit.team == 0:
-			friends += 1
+			if kind != "field" or is_player(unit.id):
+				friends += 1
+			elif unit.leader:
+				escort_alive = true
 		else:
 			foes += 1
 			leader_alive = leader_alive or unit.leader
 	if friends == 0:
 		_finish("defeat")
+	elif kind == "field" and operation.ally_kind == "caravan" and not escort_alive:
+		_note("The wagonmaster has fallen.")
+		_finish("defeat")
 	elif foes == 0 or (kind == "raid" and not leader_alive):
 		_finish("victory")
+	elif kind == "field" and not leader_alive:
+		if operation.enemy_kind == "caravan" or (operation.mode == "attack" and operation.enemy_kind == "bandit"):
+			_finish("victory")
 
 
 func _finish(outcome: String) -> void:
 	result = outcome
 	turn = 0
+	allies_acting = false
 	events.append({"type":"end", "result":outcome})
 
 
@@ -586,25 +756,95 @@ func _begin(team: int) -> void:
 
 
 func end_turn() -> void:
-	if turn == 0 and result == "":
-		_begin(1)
+	if turn != 0 or result != "":
+		return
+	if kind == "field":
+		# Guests share the Wolves' round. They spend their own remaining
+		# AP before enemy guards drop and enemy turn effects refresh.
+		for unit in units:
+			if unit.alive and unit.team == 0 and unit.party_id == -1:
+				turn = 1
+				allies_acting = true
+				return
+		if _gate_lost():
+			return
+	_begin(1)
 
 
-# The enemy previews the same legal orders as the player. It can plan an
-# approach + attack but doesn't see future rolls. Keep each step animatable.
+func _occupies_gate(team: int) -> bool:
+	var id := unit_at(gate)
+	return id != -1 and units[id].team == team
+
+
+func _gate_lost() -> bool:
+	if kind != "field" or operation.mode != "siege" or operation.assault:
+		return false
+	if _occupies_gate(1):
+		_note("The besiegers control the gate.")
+		_finish("defeat")
+	elif round_no > DEFEND_ROUNDS:
+		_finish("victory")
+	return result != ""
+
+
+func _field_round_end() -> void:
+	if operation.mode == "siege":
+		if operation.assault and _occupies_gate(0):
+			_note("The gate is ours.")
+			_finish("victory")
+		elif not operation.assault:
+			if _occupies_gate(1):
+				_note("Retake the gate before the enemy acts again!")
+			elif round_no >= DEFEND_ROUNDS:
+				_finish("victory")
+	elif operation.ally_kind == "caravan" and round_no >= HOLD_ROUNDS:
+		_note("The wagons have reached safety.")
+		_finish("victory")
+	elif operation.enemy_kind == "caravan" and round_no >= CONVOY_ROUNDS:
+		_note("The convoy has slipped away.")
+		_finish("defeat")
+
+
+# AP, initiative phase and the random stream are sufficient to resume at
+# any animation boundary. No pending command or loop cursor is implicit.
+func _ai_step(guests: bool) -> bool:
+	for actor in units:
+		if not actor.alive or actor.ap < 2:
+			continue
+		if guests:
+			if actor.team != 0 or actor.party_id != -1:
+				continue
+		elif actor.team != 1:
+			continue
+		_ai_actor = actor.id
+		var choice := _choose_order(actor)
+		var acted := not choice.is_empty() and act(actor.id, choice.key, choice.pos)
+		_ai_actor = -1
+		if acted:
+			return true
+		actor.ap = 0
+	return false
+
+
 func enemy_step() -> void:
 	if result != "" or turn != 1:
 		return
-	for actor in units:
-		if not _can_act(actor.id) or actor.ap < 2:
-			continue
-		var choice := _choose_order(actor)
-		if not choice.is_empty() and act(actor.id, choice.key, choice.pos):
+	if allies_acting:
+		if _ai_step(true):
 			return
-		actor.ap = 0
+		allies_acting = false
+		if _gate_lost():
+			return
+		_begin(1)
+	if _ai_step(false):
+		return
 	if kind == "hold" and round_no >= HOLD_ROUNDS:
 		_finish("victory")
 		return
+	if kind == "field":
+		_field_round_end()
+		if result != "":
+			return
 	round_no += 1
 	_begin(0)
 	events.append({"type":"round", "value":round_no})
@@ -615,7 +855,12 @@ func _choose_order(actor: Dictionary) -> Dictionary:
 	# Reaching him quickly with a flanking party can still end the fight.
 	if kind == "raid" and actor.leader and round_no == 1 and not _adjacent_to(actor.pos, 0):
 		return {} if actor.guard else {"key":"guard", "pos":actor.pos}
-	var moves := reachable(actor.id)
+	var siege: bool = kind == "field" and operation.mode == "siege"
+	var wagon: bool = kind == "field" and actor.leader and (operation.ally_kind if actor.team == 0 else operation.enemy_kind) == "caravan"
+	var holding: bool = siege and actor.pos == gate
+	var moves := {} if wagon or holding else reachable(actor.id)
+	if siege and actor.weapon != "bow" and moves.has(gate):
+		return {"key":"move", "pos":gate}
 	moves[actor.pos] = 0
 	var best := {}
 	var best_score := -INF
@@ -631,6 +876,8 @@ func _choose_order(actor: Dictionary) -> Dictionary:
 				continue
 			var dist := distance(pos, target.pos)
 			var progress := advantage - dist * 6.0 - float(moves[pos]) * 0.2
+			if siege and actor.weapon != "bow":
+				progress -= distance(pos, gate) * 5.0
 			if progress > advance_score:
 				advance_score = progress
 				advance = pos
@@ -645,6 +892,10 @@ func _choose_order(actor: Dictionary) -> Dictionary:
 					var crit_utility: float = stats.critical.damage + (30.0 if stats.critical.hp_loss == target.hp else 0.0)
 					utility = lerpf(utility, crit_utility, stats.crit / 100.0)
 				var score: float = utility * stats.chance / 100.0 + advantage
+				if siege and target.pos == gate:
+					score += 18.0
+				if kind == "field" and target.leader and "caravan" in [operation.enemy_kind, operation.ally_kind]:
+					score += 12.0
 				if key == "attack" and after >= 6:
 					score += 9.0
 				if key == "skill" and actor.weapon == "spear" and not target.snared:
@@ -663,10 +914,18 @@ func _choose_order(actor: Dictionary) -> Dictionary:
 
 func report() -> Dictionary:
 	var party := []
+	var allied_losses := 0
+	var enemy_losses := 0
 	for unit in units:
-		if unit.team == 0:
+		if unit.team == 0 and (kind != "field" or is_player(unit.id)):
 			party.append({"id":unit.party_id, "hp":unit.hp, "kills":unit.kills, "hits":unit.get("hits", 0)})
-	return {"result":result, "rounds":round_no, "party":party}
+		elif not unit.alive:
+			if unit.team == 0:
+				allied_losses += 1
+			else:
+				enemy_losses += 1
+	return {"result":result, "rounds":round_no, "party":party,
+		"allied_losses":allied_losses, "enemy_losses":enemy_losses}
 
 
 func dump() -> Dictionary:
@@ -677,10 +936,69 @@ func dump() -> Dictionary:
 	var roster := units.duplicate(true)
 	for unit in roster:
 		unit.pos = [unit.pos.x, unit.pos.y]
-	return {
+	var data := {
 		"kind":kind, "round_no":round_no, "turn":turn, "result":result, "objective":objective,
 		"rng":str(_rng.state), "units":roster, "tiles":grid, "log":log.duplicate(),
 	}
+	if kind == "field":
+		data.operation = operation.duplicate(true)
+		data.allies_acting = allies_acting
+	return data
+
+
+static func _valid_operation(op: Variant) -> bool:
+	if not op is Dictionary or op.get("kind") != "field" or not op.get("assault") is bool:
+		return false
+	for key in ["mode", "name", "ally_kind", "enemy_kind", "ally_name", "enemy_name"]:
+		if not op.get(key) is String:
+			return false
+	for key in ["site", "difficulty", "seed", "ally", "enemy", "ally_strength", "enemy_strength"]:
+		if not _whole(op.get(key)):
+			return false
+	if op.site < 0 or op.site >= 6 or op.difficulty < 1 or op.difficulty > 5:
+		return false
+	if op.ally_strength < 0 or op.enemy_strength < 0 or not COMPANIES.has(op.enemy_kind):
+		return false
+	if op.mode == "attack":
+		return op.ally_kind == "" and not op.assault and op.enemy_kind != "garrison"
+	if not COMPANIES.has(op.ally_kind):
+		return false
+	if op.mode == "clash":
+		return not op.assault and "garrison" not in [op.ally_kind, op.enemy_kind]
+	if op.mode == "siege":
+		return (op.enemy_kind == "garrison") == op.assault and (op.ally_kind == "garrison") != op.assault
+	return false
+
+
+# Deployment order is also the boundary between the persistent roster,
+# temporarily attached troops and enemies. Each detachment has one leader.
+static func _valid_deployment(data: Dictionary) -> bool:
+	var op: Dictionary = data.operation
+	var guests := _squad_size(op, true)
+	var enemies := _squad_size(op, false)
+	var heroes: int = data.units.size() - guests - enemies
+	if heroes < 0 or heroes > 6 or (data.allies_acting and guests == 0):
+		return false
+	var ids := {}
+	var survivor := false
+	for unit in data.units:
+		var index := int(unit.id)
+		if index < heroes:
+			if unit.team != 0 or unit.party_id < 0 or unit.portrait >= 8 or ids.has(unit.party_id) or unit.leader:
+				return false
+			ids[unit.party_id] = true
+			survivor = survivor or unit.alive
+			continue
+		var allied := index < heroes + guests
+		if unit.team != (0 if allied else 1) or unit.party_id != -1:
+			return false
+		var slot := index - heroes - (0 if allied else guests)
+		var group: Dictionary = COMPANIES[op.ally_kind if allied else op.enemy_kind]
+		if unit.leader != (slot == 0) or unit.weapon != group.weapons[slot]:
+			return false
+		if unit.portrait != ENEMY_PORTRAIT[unit.weapon]:
+			return false
+	return survivor or data.result == "defeat"
 
 
 ## Reject incomplete or out-of-bounds saves before mutating the current battle.
@@ -692,7 +1010,7 @@ static func valid_state(data: Dictionary) -> bool:
 	for field in ["tiles", "units", "log"]:
 		if not data.get(field) is Array:
 			return false
-	if data.kind not in ["hunt", "raid", "hold", "final"] or not data.rng.is_valid_int():
+	if data.kind not in ["hunt", "raid", "hold", "final", "field"] or not data.rng.is_valid_int():
 		return false
 	if data.result not in ["", "victory", "defeat", "retreat"]:
 		return false
@@ -700,7 +1018,15 @@ static func valid_state(data: Dictionary) -> bool:
 		return false
 	if not _whole(data.get("round_no")) or data.round_no < 1:
 		return false
-	if data.tiles.size() != WIDTH * HEIGHT or data.units.is_empty() or data.units.size() > 12:
+	if data.kind == "field":
+		if not _valid_operation(data.get("operation")) or not data.get("allies_acting") is bool:
+			return false
+		if data.allies_acting and (data.turn != 1 or data.result != ""):
+			return false
+	elif data.has("operation") or data.has("allies_acting"):
+		return false
+	var limit := 16 if data.kind == "field" else 12
+	if data.tiles.size() != WIDTH * HEIGHT or data.units.is_empty() or data.units.size() > limit:
 		return false
 	var allowed := TERRAIN.values()
 	for tile in data.tiles:
@@ -743,7 +1069,7 @@ static func valid_state(data: Dictionary) -> bool:
 			if occupied.has(p):
 				return false
 			occupied[p] = true
-	return true
+	return data.kind != "field" or _valid_deployment(data)
 
 
 static func _whole(value: Variant) -> bool:
@@ -754,6 +1080,15 @@ func restore(data: Dictionary) -> bool:
 	if not valid_state(data):
 		return false
 	kind = data.kind
+	operation = data.get("operation", {}).duplicate(true)
+	for key in operation:
+		if typeof(operation[key]) == TYPE_FLOAT and _whole(operation[key]):
+			operation[key] = int(operation[key])
+	allies_acting = data.get("allies_acting", false)
+	_ai_actor = -1
+	gate = Vector2i(-1, -1)
+	if kind == "field" and operation.mode == "siege":
+		gate = Vector2i(6 if operation.assault else 3, 3)
 	round_no = int(data.round_no)
 	turn = int(data.turn)
 	result = data.result

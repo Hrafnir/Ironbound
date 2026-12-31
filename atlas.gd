@@ -14,7 +14,7 @@ var names := []
 
 func _draw():
 	begin()
-	occupied.assign([Rect2(16,87,337,61),Rect2(868,87,309,61),Rect2(13,679,1164,55)])
+	occupied.assign([Rect2(16,87,337,61),Rect2(704,87,479,61),Rect2(13,679,1164,55)])
 	names.clear()
 	var shape := Rect2(world(MAP.position),MAP.size/zoom)
 	var ratio := LAND.get_size()/Geo.SIZE
@@ -129,7 +129,11 @@ func _label(item:Array):
 	tx(War.NAMES[i],x+15,y+item[5]*0.36,item[5],Color("ffdd93") if big else PALE,title if i<6 else strong,r.size.x-36,L,true)
 	if siege:
 		bar(r.position.x,r.end.y+2,r.size.x,5,siege.progress,100,CORAL)
-		icon("battle",r.end.x,y,23)
+		var stamp := Rect2(r.end.x-10,y-15,30,30)
+		var highlight := hot(stamp.intersection(MAP),"engage/%d"%(-i-1),"Choose a side in the siege of "+War.NAMES[i])
+		draw_circle(stamp.get_center(),15,Color("782719"))
+		draw_arc(stamp.get_center(),15,0,TAU,32,PALE if highlight else GOLD,1.7,true)
+		icon("battle",stamp.get_center().x,y,23)
 	if big:
 		for xx in [r.position.x,r.end.x]: lozenge(xx,y,3,GOLD)
 
@@ -208,17 +212,25 @@ func _traveler(p:Dictionary):
 	occupied.append(hit.grow(1))
 	var who:String = War.FACTIONS[alliance] if alliance>=0 else "Outlaws"
 	var tip:String = "%s  ·  %s  ·  %s  ·  %d strength  ·  %s"%[p.name,KINDS[p.kind],who,p.strength,p.goal]
-	var over := hot(hit.grow(3).intersection(MAP),"party/%d"%p.id,tip)
+	var key := "party/%d"%p.id
+	if p.fight:
+		key = "engage/%d"%p.id
+		tip = "Join %s or %s   ·   %d h left"%[p.name,War.party(g.war,p.enemy).name,p.fight]
+	var over := hot(hit.grow(3).intersection(MAP),key,tip)
 	var r := Rect2(at+Vector2(-17,-6),Vector2(34,18))
 	draw_rect(r.grow(2),INK)
 	draw_rect(r,color.darkened(0.30))
 	frame(r,PALE if over or selected==p.id else (LIGHT[alliance] if alliance>=0 else MUTED))
 	if p.fight:
-		icon("battle",at.x,at.y+2,20)
+		r = r.grow(5)
+		draw_rect(r,Color("74231b"))
+		frame(r,PALE if over else GOLD)
+		icon("battle",at.x-9,at.y+3,23)
+		tx("%dh"%p.fight,at.x+2,at.y+8,13,PALE,strong,18,C)
 	else:
 		icon({4:"armor",5:"skull",6:"coin"}.get(idx,"sword"),at.x-8,at.y+3,13)
 		tx(p.strength,at.x-1,at.y+8,14,PALE,strong,17,C)
-	hot(r.intersection(MAP),"party/%d"%p.id,tip)
+	hot(r.intersection(MAP),key,tip)
 	if over or selected==p.id:
 		frame(r.grow(3),GOLD)
 		var mark := PackedVector2Array([at+Vector2(-6,17),at+Vector2(0,24),at+Vector2(6,17)])
@@ -234,7 +246,10 @@ func _controls():
 	button(Rect2(107,98,87,38),"play","Pause" if running else "Play","",not running,true,"Advance time or pause  [Space]",18)
 	for i in 3:
 		button(Rect2(198+47*i,98,44,38),"map_speed/%d"%i,["1×","2×","4×"][i],"",rate==i and running,true,"Run the clock at this speed",16)
-	button(Rect2(874,94,143,44),"war","War room","battle",false,true,"Factions, sieges and dispatches  [G]")
+	var battles := Field.active(g.war,g.march.pos)
+	var within:bool = not battles.is_empty() and battles[0].distance<=Field.BATTLE_REACH
+	button(Rect2(713,94,152,44),"fronts","Battles  %d"%battles.size(),"battle",within,true,"Find live battles and sieges. Choose a side to fight for.",18)
+	button(Rect2(874,94,143,44),"war","War room","quill",false,true,"Factions, sieges and dispatches  [G]")
 	button(Rect2(1026,94,42,44),"zoom/-1","−","",false,true,"Zoom out",25)
 	button(Rect2(1071,94,52,44),"zoom/0","%d%%"%roundi(100*zoom/MIN_ZOOM),"",false,true,"See the entire realm",16)
 	button(Rect2(1126,94,42,44),"zoom/1","+","",false,true,"Zoom in",25)
@@ -409,8 +424,8 @@ func _contract(i:int,here:bool):
 	icon("food",1428,309,21)
 	tx("%d stores"%g.war.stock[i],1449,315,18,TEXT,strong)
 	if siege:
-		tx("%s besieges the city  ·  %d%%"%[War.FACTIONS[siege.faction],siege.progress],1220,342,18,CORAL,strong,350)
-		bar(1220,349,350,5,siege.progress,100,CORAL)
+		button(Rect2(1220,323,350,37),"engage/%d"%(-i-1),"Join siege  ·  %s  %d%%"%[War.FACTIONS[siege.faction],siege.progress],"battle",true,true,"Take the walls or defend the city.",17)
+		bar(1221,358,348,4,siege.progress,100,CORAL)
 	else:
 		tx("No siege   ·   %d / 3 standing"%g.reputation[job.faction],1220,342,17,MINT,strong,350)
 	icon("quill",1230,374,23)
@@ -470,17 +485,26 @@ func _party_panel(p:Dictionary):
 	rule(1220,294,350,true)
 	tx("In battle" if p.fight else p.goal,1220,329,23,PALE,title,350)
 	tx("Your strength  %d   ·   %s"%[Contact.strength(g),"%d steps away"%roundi(distance) if far else "In reach"],1220,357,18,MUTED,strong,350)
+	var subject := Field.target_for(g.war,p)
+	var key := "engage/%d"%subject
+	if p.fight or subject<0:
+		var enemy:String = War.party(g.war,p.enemy).name if p.fight else War.NAMES[-1-subject]+" Guard"
+		tx("FIGHTING AGAINST",1220,414,15,GOLD,small)
+		tx(enemy,1220,452,24,PALE,title,350)
+		para("Fight beside either force. You lead the Grey Wolves while your allies act after your turn.",1220,496,350,19,TEXT,body)
+		button(Rect2(1220,596,350,61),key,"Join battle" if p.fight else "Join siege","battle",true)
+		return
 	var options := Contact.actions(g,p)
 	for n in options.size():
 		var o:Dictionary = options[n]
-		var y := 374+n*79
-		button(Rect2(1220,y,350,43),"contact/%d"%n,o.name,"",o.enabled and n==0,o.enabled,o.reason if o.reason else o.desc,19)
-		tx(o.desc,1220,y+66,17,TEXT,strong,350,C)
-	if caught:
-		tx("Choose a response to continue.",1220,645,18,CORAL,strong,350,C)
-	elif running and chasing==p.id:
-		button(Rect2(1220,620,350,48),"halt","Break pursuit","move")
-	elif far:
-		button(Rect2(1220,620,350,48),"pursue","Follow and intercept","move",true,true,"Follow this party and pause when you catch up.")
-	else:
-		button(Rect2(1220,620,350,48),"home_map","Return to company","pin")
+		var y := 371+n*72
+		var label:String = "Auto   ·   "+o.name if o.key in ["rob","drive"] else o.name
+		button(Rect2(1220,y,350,40),"contact/%d"%n,label,"",false,o.enabled,o.reason if o.reason else o.desc,18)
+		tx(o.desc,1220,y+61,17,TEXT,strong,350,C)
+	if running and chasing==p.id:
+		button(Rect2(1220,603,350,53),"halt","Break pursuit","move")
+		return
+	var tip := "Review the target, risks and reward. You command the battle."
+	button(Rect2(1220,600,350 if caught else 214,57),key,Field.DIRECT[p.kind],"battle",true,true,tip,19)
+	if not caught:
+		button(Rect2(1445,600,125,57),"pursue" if far else "home_map","Follow" if far else "Back","move" if far else "pin",false,true,"Approach without attacking." if far else "Return to company.")

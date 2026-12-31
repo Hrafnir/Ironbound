@@ -1,5 +1,6 @@
 extends "res://canvas.gd"
 
+const Briefing = preload("res://briefing.gd")
 const WarRoom = preload("res://war_room.gd")
 
 func _draw():
@@ -10,6 +11,7 @@ func _draw():
 			"inspect": _inspect_kit()
 			"hero": _hero()
 			"war": WarRoom.render(self)
+			"engage": Briefing.render(self)
 			"oath": _oath()
 			"recruit": _market()
 			"camp","event": _fire()
@@ -229,7 +231,9 @@ func _log():
 		rule(365,322,870)
 	else:
 		tx(f.objective,366,232,25,GOLD,title,841)
-		tx("Round %d   ·   %s"%[f.round_no,g.sites[g.location].name],366,272,21,TEXT)
+		tx("Round %d   ·   %s"%[f.round_no,f.operation.name if f.kind=="field" else g.sites[g.location].name],366,272,21,TEXT)
+		if f.kind=="field":
+			tx("Against "+f.operation.enemy_name,366,311,18,GOLD,strong,848)
 		if g.oath!="none":
 			var oath := g.current_oath()
 			tx(oath.name+"   ·   "+oath.desc,366,311,18,GOLD,strong,848)
@@ -256,6 +260,7 @@ func _result():
 		return
 	_box(Rect2(377,109,846,682),false)
 	var heading:String = g.goal() if ending else ("Victory at "+g.sites[g.location].name if win else ("Retreat" if f.result=="retreat" else "Defeat"))
+	if not ending and f.kind=="field": heading += "   ·   "+f.operation.name
 	icon("crown" if win else "skull",439,174,45)
 	tx(heading,487,186,34,PALE,title,685)
 	rule(421,220,759,true)
@@ -289,7 +294,7 @@ func _result():
 func _victory_report():
 	_box(Rect2(162,73,1276,754),false)
 	icon("crown",226,139,44)
-	tx("Victory at "+g.sites[g.location].name,268,151,34,PALE,title,451)
+	tx("Victory   ·   "+f.operation.name if f.kind=="field" else "Victory at "+g.sites[g.location].name,268,151,34,PALE,title,451)
 	rule(205,183,514,true)
 	var note_end := para(ui.report_text,206,222,510,16 if ui.report_text.length()>230 else 18,TEXT,body,1.23)
 	var heading_y := maxi(295,note_end+26)
@@ -405,7 +410,7 @@ func _help():
 		["fame","Free the prisoners","Earn 60 renown to face the Jarl at Wolfscar. Your first victory at each site earns extra renown. Start with Bridge Watch in Stoneford."],
 		["move","On the road","Click land to march or a banner to meet a party. Right-click to halt. Space pauses time. Drag to pan, scroll to zoom. F finds your company. G opens the war room."],
 		["shop","Gear and talents","Press I to equip loot. Click a portrait to choose a memory and train. Learn core talents to unlock disciplines. Hits in victories build weapon mastery."],
-		["hp","Scars last","Rest in camp to heal. Armor is repaired after battle. The first time a mercenary falls, a scar reduces their maximum health by 4. The next fall is fatal."],
+		["battle","Join a battle","Click a party to attack it. Open Battles to join either side of a clash or siege. Travel takes time. You confirm the battle once in reach."],
 		["book","Chronicle and saves","Open the book for events and reputation. Every move is saved, even in battle. Press Esc for the menu, H for help, M for sound and F11 for fullscreen."]]
 	if g.status=="active" and g._wins[5]>0:
 		guide[0] = ["fame","The free valley","You freed the prisoners. Keep taking contracts for each town’s two relics. Harder fights and kept oaths improve your chances."]
@@ -416,6 +421,8 @@ func _help():
 			["armor","Flanking and Guard","A melee attack gains +12 accuracy and +3 damage if an ally is next to the target. Guard reduces damage and can trigger a counterattack on a miss."],
 			["high","Use the terrain","High ground grants +10 accuracy against lower targets. Cover shields you from arrows. Mud and uphill moves cost 3 AP. Leaving melee costs 1 extra AP."],
 			["morale","Morale and reach","At 75 morale or more, gain +5 accuracy. Below 35, lose 12 accuracy and 2 damage. Bows struggle in melee. Spears reach two hexes."]]
+	if ui.in_battle and f.kind=="field":
+		guide[4] = ["crown","Field orders",f.objective+". Allied troops have gold rings and act after you. If all the Wolves fall, you lose."]
 	for i in guide.size():
 		var y := 232+i*111
 		icon(guide[i][0],385,y+15,40)
@@ -432,6 +439,11 @@ func _confirm():
 		var penalty:int = 7+g.current_oath().penalty
 		msg = "Your wounds remain. You lose %d morale, spend a day’s wages and rations, and forfeit the reward."%penalty
 		if g.oath!="none": msg += " This includes the penalty for breaking your oath."
+		if f.kind=="field":
+			msg = "Keep your wounds, lose %d morale and forfeit the reward. Three hours pass."%[7+f.operation.penalty]
+			if f.operation.enemy_faction>=0:
+				var enemy:String = Campaign.Field.faction(f.operation.enemy_faction)
+				if g.reputation[enemy]>0: msg += " Lose 1 standing with "+enemy+"."
 	if corrupt: msg = "Your save may be damaged. Quit to keep the file, or start a new campaign to replace it."
 	para(msg,511,408,578,20)
 	button(Rect2(509,515,261,61),"quit" if corrupt else "back","Quit" if corrupt else "Cancel")

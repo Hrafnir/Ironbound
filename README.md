@@ -4,7 +4,7 @@ A grain cart returns to Stoneford with a child’s mitten nailed to its bed. The
 
 Lead the Grey Wolves in a single-player mercenary RPG made in Godot 4.8. Choose who to trust, keep your fighters paid and command them in turn-based battles. While you follow the trail, armies lay siege to cities and caravans risk the roads.
 
-**Version 0.10.0 · Under Contract** lets you pledge the Wolves to the Crown, the Commons or the Church. A daily retainer helps cover wages, but your employer’s rivals will hunt you on the road. Press **R** on the map to compare terms, **K** for war contracts or **J** for quests.
+**Version 0.11.0 · Shifting Banners** brings peace treaties, alliances and declarations of war to the campaign. An army hunting the Wolves today could be asking for their help next week. Press **P** on the map for diplomacy, **R** for faction service, **K** for war contracts or **J** for quests.
 
 [**Play Ironbound in your browser**](https://hrafnir.github.io/Ironbound/) · [Download the game](https://github.com/Hrafnir/Ironbound/releases/latest)
 
@@ -14,7 +14,7 @@ Lead the Grey Wolves in a single-player mercenary RPG made in Godot 4.8. Choose 
 
 **[Play online](https://hrafnir.github.io/Ironbound/)** in a desktop browser with WebGL 2 and a mouse. Each player has a separate campaign in their browser profile. Clearing site data or playing in private mode can erase progress. Desktop and browser saves are separate.
 
-**Offline browser** — Extract the entire [browser ZIP](https://github.com/Hrafnir/Ironbound/releases/download/v0.10.0/Ironbound-0.10.0-Browser.zip) and open **Play Ironbound.html**. Keep the assets folder beside it. Support for local files varies by browser.
+**Offline browser** — Extract the entire [browser ZIP](https://github.com/Hrafnir/Ironbound/releases/download/v0.11.0/Ironbound-0.11.0-Browser.zip) and open **Play Ironbound.html**. Keep the assets folder beside it. Support for local files varies by browser.
 
 **Godot desktop** — Import **project.godot** into Godot 4.8 and press **F5**. You can also download **Ironbound.pck** from Releases and run `godot --main-pack Ironbound.pck` using Godot 4.8.
 
@@ -25,6 +25,24 @@ Lead the Grey Wolves in a single-player mercenary RPG made in Godot 4.8. Choose 
 3. Select a mercenary and click a teal hex to move. Hover over an enemy to preview accuracy and damage. A red outline marks a legal attack. Each fighter has separate action points, so you can switch between them before ending the turn.
 4. After victory, check the spoils and click any portrait with a gold star to spend training or talent points. The millers send 14 rations for the road. Camp if wounded and check your supplies at **Trade**.
 5. Press **J** on the map. In **Quests**, choose **Show on map** to find **Ashfield**. Review the journey and press **March to Ashfield** when ready. On arrival, press **J** again and choose how to help the carter.
+
+## Shifting Banners
+
+Press **P** on the map or open **Diplomacy** from **Factions** or the **War room**. Select a pair of banners to see the current terms, what led to them and the earliest review date. The **Council record** lists recent decisions. The Wolves’ own standing determines who is hostile while you’re independent.
+
+![Diplomacy showing a pair of banners, the terms between them and recent council decisions](screenshots/Diplomacy.png)
+
+The Crown, the Commons and the Church begin at war. Their councils meet after **72 hours** and then once a day. Losses, besieged towns, depleted treasuries and threats on a second front can push rulers toward peace. A common enemy can bring them into an alliance. A claim on a lost city can bring them back to war.
+
+| Relationship | Earliest review | What it means while serving one side |
+| --- | --- | --- |
+| War | After 3 days | The other faction is an enemy. Its patrols can intercept you. You can attack its troops and earn victory pay. |
+| Peace | After 2 days | Trade and protect its caravans from bandits. You can’t attack it, join its wars or hire its mercenary companies. |
+| Alliance | After 5 days | Take military orders from either ally, reinforce their towns and hire their mercenaries. The allies share a common front. |
+
+**A review can leave the agreement in place.** Peace ends battles and sieges between the two factions. Allies enter wars and make peace together. If their alliance breaks up, they return to peace before they can fight each other.
+
+Check **K** after a council. If your employer’s ally becomes neutral, a signed siege relief order from that faction is released, but a bandit hunt can stay open. If the two factions go to war, you lose the hunt too. If a treaty forbids an attack you’re marching toward, the Wolves halt. Your daily pay and end date stay the same even if your employer is at peace with everyone.
 
 ## Under Contract
 
@@ -40,13 +58,13 @@ Press **R** or click **Factions** on the map. You can also click a banner in the
 
 The rate is fixed when you sign. At +2 standing, a 14-day term pays 15 gold a day. Your employer pays every **24 hours** through the end of the term. If you sign at noon, your first payment arrives at noon tomorrow. Keep enough gold for tonight’s wages.
 
-Each field victory over a rival faction pays **25 extra gold**. Finish the term with at least one such victory to gain one point of standing with your employer. A victory over bandits can earn a bounty but doesn’t count toward that bonus. Choosing **Break contract** costs two points of standing and eight morale, and you must wait 72 hours to sign another retainer.
+Each field victory over a faction at war with your employer pays **25 extra gold**. Finish the term with at least one such victory to gain one point of standing with your employer. A victory over bandits can earn a bounty but doesn’t count toward that bonus. Choosing **Break contract** costs two points of standing and eight morale, and you must wait 72 hours to sign another retainer.
 
 ### Friends and enemies
 
 Standing ranges from **−3 to +3**. At −2 or below, a faction is hostile even when you’re independent. At −1 you can trade but can’t enlist. While independent, choose **Make amends** to restore neutral standing for 45 gold per missing point.
 
-* During service, both rivals become enemies regardless of standing. Signing preserves your standing, but suspends your rivals’ benefits until your term ends. You can’t attack your employer or fight for a rival. Signing releases rival war contracts and cancels conflicting hired support.
+* During service, your employer’s treaties determine who you may attack or aid. You keep your standing, but lose positive bonuses with current enemies. When you sign or a treaty changes, the company releases incompatible war contracts and hired support.
 * Enemy towns refuse recruits, equipment trading and smithing. A bundle of 18 rations costs 12 extra gold. You can’t aid enemy troops, take their war contracts or buy services and new pacts at their posts. You can still release a pact and follow **The Winter Tithe**.
 * Enemy armies and mercenaries can intercept you outside settlements. Fight or choose **Slip away** to spend four morale and avoid enemy patrols for 12 hours. You need at least five morale to slip away. Bandits can still intercept your march.
 
@@ -64,7 +82,7 @@ Select an offer and choose **Accept contract**. You can sign several at once, ev
 | Siege relief | Fight for the defenders and lift the siege, or defeat the besieging army in a clash outside the walls. | While that siege lasts | 105 gold and 5 renown |
 | Provisions | Bring 18 of your own rations to the requested city or frontier post. Reopen the signed order there and choose **Deliver 18 rations** to hand them over. | Up to 120 hours | 125 gold and 4 renown |
 
-**Deadlines run from the hour an offer appears.** Signing later gives you less time. Act before the displayed hour. A contract can close early if the band scatters, a siege ends or the front shifts. A hunt can outlast the caravan fight. If you’ll miss that clash, **Track** follows the band at normal pace in case it survives.
+**Deadlines run from the hour an offer appears.** Signing later gives you less time. Act before the displayed hour. A contract can close early if the band scatters, a siege ends or the front shifts. A peace treaty can end a siege before you reach it. A hunt can outlast the caravan fight. If you’ll miss that clash, **Track** follows the band at normal pace in case it survives.
 
 For a hunt or siege, **Review battle** opens the briefing with the matching side selected. You can also open **Battles**, pick a side and choose **Accept contract** directly in the briefing. **Sign before deployment.** The victory total will include the bonus.
 
@@ -100,7 +118,7 @@ Six side quests become available during the investigation. Some offer supplies o
 
 ## Save, load and retry
 
-Ironbound resumes your **Autosave** on launch. It records your quest choices, completed jobs, route, chosen side, war, hired support, oath and tactical battle, even during an allied or enemy turn. Open offers, signatures, standing, service pay, deadlines and the wait after breaking a contract survive a reload. Loading a save restores the campaign clock at the saved hour.
+Ironbound resumes your **Autosave** on launch. It records your quest choices, completed jobs, route, chosen side, war, hired support, oath and tactical battle, even during an allied or enemy turn. Treaties, council decisions, open offers, signatures, standing, service pay, deadlines and the wait after breaking a contract survive a reload. Loading a save restores the campaign clock at the saved hour.
 
 * **Shift + S** opens **Save game** from the map or an active battle. Pick one of six manual slots. Empty slots save immediately. Replacing an occupied slot requires confirmation. Finish any open event or battle report before saving.
 * **Shift + L** opens **Load game**. Check the day, location or battle round, then confirm your choice. Loading a manual save or checkpoint replaces the autosave. Starting a new campaign also replaces the autosave. Your six manual saves stay intact.
@@ -114,7 +132,9 @@ On desktop, the autosave is `user://ironbound.save`. The checkpoint adds `.battl
 
 ### Continuing an older campaign
 
-**Saves from 0.9.0** keep your standing, signed war contracts, deadlines and campaign progress. You start independent and can sign your first retainer from the map. Back up a save first if you plan to return to an older version.
+**Saves from 0.10.0** keep your employer, pay, signed orders and any battle in progress. When upgrading an older save, the three factions remain at war for at least 72 game hours from the saved hour. Future loads keep the council schedule. Back up a save first if you plan to return to an older version.
+
+**Saves from 0.9.0** keep your standing, signed war contracts, deadlines and campaign progress. You start independent and can sign your first retainer from the map.
 
 **Saves from 0.8.0 are compatible.** Your journey, story decisions, war and any battle in progress carry over. The board opens with offers based on current events and no signed orders. A battle already underway earns its ordinary rewards.
 
@@ -203,7 +223,7 @@ Press **G** to check the front. When the latest dispatch appears below the map, 
 
 The war involves **38 moving parties**. Armies muster and lay siege, caravans supply garrisons and bandits raid the roads. A starving city falls faster. A faction that loses its last city can regroup at a frontier post and return. Across the new provinces, rival patrols occupy posts and local trade funds the warring factions.
 
-At a city, choose **Fortify** to spend 32 gold on reinforcements and supplies. During a siege, this also pushes the attackers back. **Aid siege** costs 36 gold and strengthens the attackers instead. Helping one side can cost standing with the other. Winning a local contract reinforces the current owner unless that faction is hostile.
+At a city, choose **Fortify** to spend 32 gold on reinforcements and supplies. During a siege, this also pushes the attackers back. **Aid siege** costs 36 gold and strengthens the attackers instead. Helping one side can cost standing with the other. Winning a town contract reinforces the owner if you can give it military aid. During service, only your employer and its allies qualify.
 
 **Meet a party on the road.** Select its banner to see its strength and destination. Choose **Follow** to get within 70 steps for trade, hiring or a quick skirmish. Parties already fighting offer a chance to join the battle. Roadside actions have a 24-hour wait per party. The two city aid orders share a separate 24-hour wait in each city.
 
@@ -263,6 +283,7 @@ Each victory brings two to four pieces. A kept oath adds a local reward. More di
 | Mouse wheel / + / − | Zoom the map |
 | F / Home | Find and follow the company on the map |
 | Battles | List active clashes and sieges and choose a side |
+| P | Open Diplomacy, compare treaties and read the council record |
 | R | Open Factions, compare terms, sign or break a retainer, or make amends |
 | K | Open War contracts on the map, review signed orders or deliver provisions |
 | J | Open Quests, locate a lead or follow the War contracts link |
@@ -297,6 +318,10 @@ godot --headless -s res://tests/war_test.gd
 godot --headless -s res://tests/writs_test.gd
 godot --headless -s res://tests/war_contracts_test.gd
 godot --headless --fixed-fps 60 -s res://tests/war_contracts_ui_test.gd
+godot --headless -s res://tests/diplomacy_test.gd
+godot --headless -s res://tests/diplomatic_war_test.gd
+godot --headless -s res://tests/diplomacy_service_test.gd
+godot --headless --fixed-fps 60 -s res://tests/diplomacy_ui_test.gd
 godot --headless -s res://tests/service_test.gd
 godot --headless --fixed-fps 60 -s res://tests/service_ui_test.gd
 godot --headless -s res://tests/enemy_patrol_test.gd
@@ -323,6 +348,8 @@ godot --headless --export-pack Desktop ../Ironbound.pck
 The war test simulates four 30-day campaigns. Append `-- --long` to run 24. The march test covers 4,680 routes, pursuit, payroll and saves in transit. The encounter test covers trade, reinforcements, ambushes and hired support. The overland test exercises mouse and keyboard controls, intercepting a caravan and reloading a pursuit. The strategy test exercises all 34 posts, delivery limits, payroll, tactical bonuses and map controls. The winter test covers the campaign story.
 
 The writs test follows incidents from posting to closure and checks expiry and recovery. The war contracts test covers signed and unsigned orders, both sides of a battle, supply handovers, duplicate payouts and migration from 0.8.0 saves. The war contracts UI test uses the map, quest journal, notice board and briefing, then checks that signed orders survive a battle reload.
+
+The diplomacy tests cover council decisions, alliances and changes on the front. The diplomacy UI test follows treaties through the map, war room and service panel. The diplomacy service test checks which battles, orders, trades and hires remain available when treaties change during service. It also resumes a siege from 0.9.0 and 0.10.0 saves.
 
 The service test checks all three terms, midnight payroll, allegiance, trade restrictions, reparations, 0.9.0 saves and a siege relief victory after reloading mid-battle. The service UI test checks signing, departure, cooldowns and amends. The enemy patrol test covers pursuit, interception and safe passage.
 

@@ -3,6 +3,7 @@ extends RefCounted
 ## global random stream. All state, including next waypoints, survives a save.
 const Geo = preload("res://geography.gd")
 const FACTIONS := ["The Crown","The Commons","The Church"]
+const Diplomacy = preload("res://diplomacy.gd")
 const Writs = preload("res://writs.gd")
 const NAMES := Writs.NAMES
 const ORIGINS := [0,0,1,2,1,0,0,1,0,0,2,1,1,1,1,2,
@@ -68,6 +69,7 @@ static func fresh(seed_value:int) -> Dictionary:
 		"stock":[26,19,14,30,28,32],"treasury":[92,76,82],"truce":[0,0,0,0,0,0],
 		"parties":[],"sieges":[{},{},{},{},{},{}],"news":[],
 		"captures":0,"battles":0,"deliveries":0,"robberies":0}
+	w.diplomacy = Diplomacy.fresh(w)
 	_append_columns(w,0,LEGACY_PARTIES)
 	_frontier(w)
 	_news(w,"The Freemen’s Host is marching on Stoneford.")
@@ -79,6 +81,7 @@ static func fresh(seed_value:int) -> Dictionary:
 ## Resume existing orders and battles verbatim. Reject malformed old saves
 ## before appending anything, including references to troops that didn't exist.
 static func expand_legacy(w:Dictionary) -> bool:
+	if not _number(w,"hour",0) or not _number(w,"rng",1,MODULUS-1) or not Diplomacy.ensure(w): return false
 	if w.get("owners") is Array and w.owners.size()==NAMES.size():
 		return _valid(w,false) and Writs.ensure(w)
 	if not _valid(w,true): return false
@@ -247,7 +250,7 @@ static func scatter(w:Dictionary,id:int,hours:int=36) -> void:
 static func _reform(w:Dictionary,p:Dictionary):
 	var local := posts(district(p))
 	var site:int = _base(w,p) if p.faction>=0 else local[_roll(w,local.size(),p.id)]
-	if p.faction>=0 and not district(p) and _owned(w,p.faction)==0 and w.owners[site]!=p.faction:
+	if p.faction>=0 and not district(p) and _owned(w,p.faction)==0 and can_attack(w,p.faction,site):
 		w.owners[site] = p.faction
 		_news(w,"%s rallies at %s."%[FACTIONS[p.faction],NAMES[site]])
 	p.home = site
@@ -318,16 +321,28 @@ static func _trade(w:Dictionary,p:Dictionary):
 				destination = i
 		_order(p,destination,"deliver" if p.cargo else "collect")
 
+# Alliances share forces against common enemies. A pact with the third
+# faction never commits a neutral ally to an attack or a relief expedition.
+static func _backs(w:Dictionary,helper:int,side:int,foe:int) -> bool:
+	return helper>=0 and Diplomacy.allied(w,helper,side) and Diplomacy.at_war(w,helper,foe)
+
+static func can_defend(w:Dictionary,faction:int,site:int) -> bool:
+	if not Diplomacy.allied(w,faction,w.owners[site]): return false
+	return site>=6 or not w.sieges[site] or Diplomacy.at_war(w,faction,w.sieges[site].faction)
+
+static func can_attack(w:Dictionary,faction:int,site:int) -> bool:
+	return Diplomacy.at_war(w,faction,w.owners[site])
+
 static func _relief(w:Dictionary,p:Dictionary) -> int:
 	var nearest := -1
 	var distance := 1550.0
 	for i in 6:
-		if w.owners[i]!=p.faction or not w.sieges[i]: continue
+		if not w.sieges[i] or not can_defend(w,p.faction,i): continue
 		var d:float = p.pos.distance_to(Geo.PLACES[i])
 		if d>=distance: continue
 		var sent := 0
 		for q in w.parties:
-			if q.strength>0 and q.faction==p.faction and q.action=="relief" and q.target==i and q.id!=p.id:
+			if q.strength>0 and q.action=="relief" and q.target==i and q.id!=p.id and can_defend(w,q.faction,i):
 				sent += q.strength
 		if sent<w.sieges[i].strength:
 			nearest = i
@@ -339,13 +354,13 @@ static func _objective(w:Dictionary,p:Dictionary):
 	var destination := -1
 	var towns := _owned(w,p.faction)
 	for i in 6:
-		if w.owners[i]==p.faction or w.truce[i]>w.hour: continue
+		if not can_attack(w,p.faction,i) or w.truce[i]>w.hour: continue
 		var cost:float = p.pos.distance_to(Geo.PLACES[i])*0.034+w.garrison[i]*0.75+_roll(w,34,p.id)
 		if ORIGINS[i]==p.faction: cost -= 29
 		if _owned(w,w.owners[i])>=3: cost -= 18
 		if i==5 and not w.freed: cost += 42
 		if w.sieges[i]:
-			cost += -25 if w.sieges[i].faction==p.faction else 30
+			cost += -25 if Diplomacy.allied(w,w.sieges[i].faction,p.faction) else 30
 		for q in w.parties:
 			if q.id!=p.id and q.strength and q.faction==p.faction and q.target==i and q.action=="assault":
 				cost += 32
@@ -359,21 +374,25 @@ static func _objective(w:Dictionary,p:Dictionary):
 
 static func _patrol(w:Dictionary,p:Dictionary):
 	var best := INF
-	var destination:int = p.home
+	var destination := -1
 	for i in posts(district(p)):
+		if p.kind!="bandit" and not can_defend(w,p.faction,i) and not can_attack(w,p.faction,i): continue
 		var d:float = p.pos.distance_to(Geo.PLACES[i])
 		if d<100: continue
 		var score:float = d+_roll(w,1100,p.id)
-		if p.faction!=-1 and ORIGINS[i]==p.faction and w.owners[i]!=p.faction: score -= 330
-		if p.kind=="army" and i>=LEGACY_SITES and w.owners[i]!=p.faction: score -= 330
+		if p.faction>=0 and can_attack(w,p.faction,i):
+			if ORIGINS[i]==p.faction: score -= 330
+			if p.kind=="army" and i>=LEGACY_SITES: score -= 330
 		for q in w.parties:
 			if q.target==i and q.kind==p.kind and q.id!=p.id: score += 550
 		if score<best:
 			best = score
 			destination = i
 	if p.kind=="bandit":
-		_order(p,destination,"raid")
-	elif w.owners[destination]==p.faction:
+		_order(p,p.home if destination<0 else destination,"raid")
+	elif destination<0:
+		_recall(w,p)
+	elif can_defend(w,p.faction,destination):
 		_order(p,destination,"patrol")
 	else:
 		_order(p,destination,"claim")
@@ -393,7 +412,7 @@ static func _plan(w:Dictionary,p:Dictionary):
 	if district(p):
 		if p.kind=="mercenary" and _roll(w,100,p.id)<32:
 			for q in w.parties:
-				if q.kind=="caravan" and q.strength and q.faction==p.faction and district(q)==district(p):
+				if q.kind=="caravan" and q.strength and Diplomacy.allied(w,p.faction,q.faction) and district(q)==district(p):
 					_order(p,q.target,"escort")
 					return
 		_patrol(w,p)
@@ -407,7 +426,7 @@ static func _plan(w:Dictionary,p:Dictionary):
 			var roll := _roll(w,100,p.id)
 			if roll<28:
 				for q in w.parties:
-					if q.kind=="caravan" and q.faction==p.faction and q.strength>0 and not district(q):
+					if q.kind=="caravan" and Diplomacy.allied(w,p.faction,q.faction) and q.strength>0 and not district(q):
 						_order(p,q.target,"escort")
 						return
 			if roll<76:
@@ -422,11 +441,12 @@ static func dispatch(w:Dictionary,id:int,site:int) -> bool:
 	var p := party(w,id)
 	if not p or site<0 or site>=NAMES.size() or p.kind not in ["army","mercenary"] or p.strength<=0 or p.fight:
 		return false
+	var own := can_defend(w,p.faction,site)
+	if not own and not can_attack(w,p.faction,site): return false
 	for i in 6:
 		if i!=site and w.sieges[i].get("leader",-1)==id:
 			w.sieges[i] = {}
 			_news(w,"%s abandoned the siege of %s."%[p.name,NAMES[i]])
-	var own:bool = w.owners[site]==p.faction
 	var action := "relief" if own else "assault"
 	if site>=6: action = "patrol" if own else "claim"
 	_order(p,site,action)
@@ -441,7 +461,7 @@ static func _arrive(w:Dictionary,p:Dictionary):
 	var remote := site>=LEGACY_SITES
 	match p.action:
 		"assault":
-			if site<6 and faction!=owner and w.truce[site]<=w.hour:
+			if site<6 and can_attack(w,faction,site) and w.truce[site]<=w.hour:
 				p.goal = "Besieging "+NAMES[site]
 				return
 		"collect":
@@ -468,7 +488,7 @@ static func _arrive(w:Dictionary,p:Dictionary):
 			if site<6: w.stock[site] = maxi(0,w.stock[site]-6)
 			p.strength = mini(46,p.strength+4)
 		"claim":
-			if site>=6 and owner!=faction:
+			if site>=6 and can_attack(w,faction,site):
 				w.owners[site] = faction
 				w.treasury[faction] = mini(350,w.treasury[faction]+(2 if remote else 8))
 				_news(w,"%s took %s for %s."%[p.name,NAMES[site],FACTIONS[faction].replace("The ","the ")])
@@ -476,7 +496,7 @@ static func _arrive(w:Dictionary,p:Dictionary):
 			if remote or faction==owner or _owned(w,faction)==0:
 				_enlist(w,p,false)
 		"relief","patrol":
-			if site<6 and owner==faction and p.strength>33:
+			if site<6 and can_defend(w,faction,site) and p.strength>33:
 				w.garrison[site] = mini(120,w.garrison[site]+7)
 				p.strength -= 7
 	p.wait = 3+_roll(w,5,p.id)
@@ -530,8 +550,8 @@ static func _advance(w:Dictionary,p:Dictionary):
 		else:
 			p.route = Geo.path(p.pos,Geo.PLACES[p.target])
 
-static func _hostile(p:Dictionary,q:Dictionary) -> bool:
-	if p.faction==q.faction: return false
+static func _hostile(w:Dictionary,p:Dictionary,q:Dictionary) -> bool:
+	if not Diplomacy.at_war(w,p.faction,q.faction): return false
 	if p.kind=="caravan" or q.kind=="caravan": return p.kind=="bandit" or q.kind=="bandit"
 	return true
 
@@ -544,7 +564,7 @@ static func _contacts(w:Dictionary):
 			var q:Dictionary = w.parties[j]
 			if q.fight or not q.strength: continue
 			var d:float = q.pos.distance_squared_to(p.pos)
-			if d<nearest and _hostile(p,q):
+			if d<nearest and _hostile(w,p,q):
 				nearest = d
 				other = q
 		if not other: continue
@@ -558,11 +578,12 @@ static func _contacts(w:Dictionary):
 static func _force(w:Dictionary,p:Dictionary) -> int:
 	var total:int = p.strength
 	if p.faction>=0:
+		var foe:int = party(w,p.enemy).get("faction",-1)
 		for q in w.parties:
-			if q.id==p.id or q.faction!=p.faction or q.fight or q.kind=="caravan": continue
-			if q.pos.distance_to(p.pos)<158.0: total += q.strength/3
+			if q.id==p.id or q.fight or q.kind=="caravan" or not q.strength: continue
+			if q.pos.distance_to(p.pos)<158.0 and _backs(w,q.faction,p.faction,foe): total += q.strength/3
 		for i in 6:
-			if w.owners[i]==p.faction and p.pos.distance_to(Geo.PLACES[i])<125:
+			if p.pos.distance_to(Geo.PLACES[i])<125 and _backs(w,w.owners[i],p.faction,foe):
 				total += w.garrison[i]/3
 				break
 	return total*(73+_roll(w,56,p.id))
@@ -580,6 +601,8 @@ static func _spoils(w:Dictionary,winner:Dictionary,loser:Dictionary) -> String:
 		verb = "scattered"
 		if winner: w.treasury[winner.faction] = mini(350,w.treasury[winner.faction]+(4 if district(loser) else 10))
 	else:
+		if winner and winner.kind in ["army","mercenary"]:
+			Diplomacy.loss(w,loser.faction,winner.faction,2)
 		Writs.routed(w,loser)
 	return verb
 
@@ -606,6 +629,9 @@ static func _battles(w:Dictionary):
 	for p in w.parties:
 		if not p.fight or p.id>p.enemy: continue
 		var q := party(w,p.enemy)
+		if not _hostile(w,p,q):
+			_disengage(p,q)
+			continue
 		p.fight -= 1
 		q.fight -= 1
 		if p.fight==0:
@@ -613,6 +639,7 @@ static func _battles(w:Dictionary):
 			else: _resolve(w,q,p)
 
 static func _capture(w:Dictionary,i:int,p:Dictionary):
+	if not can_attack(w,p.faction,i): return
 	w.sieges[i] = {}
 	w.truce[i] = w.hour+30
 	p.wait = 8
@@ -626,6 +653,7 @@ static func _capture(w:Dictionary,i:int,p:Dictionary):
 		_news(w,"The Jarl held Wolfscar’s inner keep. %s withdrew."%p.name)
 		return
 	var old:int = w.owners[i]
+	Diplomacy.loss(w,old,p.faction,4)
 	w.captures += 1
 	w.owners[i] = p.faction
 	w.garrison[i] = clampi(p.strength/3,12,35)
@@ -641,7 +669,7 @@ static func _siege(w:Dictionary,i:int):
 	var leader := {}
 	var allies := 0
 	for p in w.parties:
-		if p.target!=i or p.action!="assault" or p.faction==w.owners[i] or p.wait: continue
+		if p.target!=i or p.action!="assault" or p.wait or not can_attack(w,p.faction,i): continue
 		if p.strength<=0 or p.pos.distance_to(Geo.PLACES[i])>5: continue
 		if p.id==siege.get("leader",-1) or not leader:
 			leader = p
@@ -662,16 +690,20 @@ static func _siege(w:Dictionary,i:int):
 		w.sieges[i] = {}
 		_news(w,"%s abandoned the siege of %s."%[leader.name,NAMES[i]])
 		return
-	for q in w.parties:
-		if q.id==leader.id or q.faction!=leader.faction or q.fight or q.kind=="caravan": continue
-		if q.pos.distance_to(leader.pos)<145: allies += q.strength/2
-	var power:int = leader.strength+allies
 	var defense:int = w.garrison[i]
+	for q in w.parties:
+		if q.id==leader.id or q.fight or q.kind=="caravan" or not q.strength: continue
+		if q.pos.distance_to(leader.pos)>=145: continue
+		if _backs(w,q.faction,leader.faction,w.owners[i]):
+			allies += q.strength/2
+		elif q.faction!=w.owners[i] and _backs(w,q.faction,w.owners[i],leader.faction):
+			defense += q.strength/3
+	var power:int = leader.strength+allies
 	var advance := clampi(3+(power-defense)/17,1,8)
 	if w.stock[i]==0: advance += 2
 	siege.progress += advance
 	if w.hour%2==0:
-		w.garrison[i] = maxi(0,defense-maxi(1,power/32))
+		w.garrison[i] = maxi(0,w.garrison[i]-maxi(1,power/32))
 		w.stock[i] = maxi(0,w.stock[i]-1)
 	if w.hour%3==0:
 		leader.strength = maxi(1,leader.strength-maxi(1,defense/16))
@@ -724,6 +756,7 @@ static func _siege_result(w:Dictionary,site:int,leader:Dictionary,assault:bool,r
 		_capture(w,site,leader)
 		if site==5 and not w.freed: return "Wolfscar’s outer wall fell. The Jarl still holds the keep."
 		return "%s captured %s."%[FACTIONS[leader.faction],NAMES[site]]
+	Diplomacy.loss(w,leader.faction,w.owners[site],2)
 	Writs.routed(w,leader)
 	_rout(w,leader,attack_losses)
 	return "The siege of %s was lifted."%NAMES[site]
@@ -743,7 +776,7 @@ static func intervene(w:Dictionary, op:Dictionary, result:String, allied_losses:
 			if not enemy or not enemy.strength: return ""
 			if op.mode=="clash":
 				if not ally or not ally.strength or not ally.fight or not enemy.fight: return ""
-				if ally.enemy!=enemy.id or enemy.enemy!=ally.id: return ""
+				if ally.enemy!=enemy.id or enemy.enemy!=ally.id or not _hostile(w,ally,enemy): return ""
 			elif op.get("ally",-1)!=-1 or enemy.fight:
 				return ""
 			text = _field_result(w,ally,enemy,result,allied_losses,enemy_losses)
@@ -751,7 +784,7 @@ static func intervene(w:Dictionary, op:Dictionary, result:String, allied_losses:
 		"siege":
 			if not _number(op,"site",0,5) or not op.get("assault") is bool: return ""
 			var siege:Dictionary = w.sieges[op.site]
-			if not siege: return ""
+			if not siege or not can_attack(w,siege.faction,op.site): return ""
 			var leader := ally if op.assault else enemy
 			if not leader or not leader.strength or leader.id!=siege.leader: return ""
 			if op.get("enemy" if op.assault else "ally",-1)!=-1: return ""
@@ -759,12 +792,13 @@ static func intervene(w:Dictionary, op:Dictionary, result:String, allied_losses:
 				allied_losses if op.assault else enemy_losses,enemy_losses if op.assault else allied_losses)
 			# _capture and scatter each write their own detailed dispatch.
 			if result=="retreat": _news(w,text)
-	if text: Writs.refresh(w)
+	if text: realign(w)
 	return text
 
 ## Public action for contracts, humanitarian aid and rival companies.
 static func support(w:Dictionary,site:int,faction:int,amount:int) -> String:
 	if site<0 or site>=NAMES.size() or faction<0 or faction>=3 or amount<=0: return ""
+	if not can_defend(w,faction,site) and not can_attack(w,faction,site): return ""
 	amount = mini(amount,120)
 	var text := ""
 	if site>=6:
@@ -784,14 +818,14 @@ static func support(w:Dictionary,site:int,faction:int,amount:int) -> String:
 				if siege.get("leader",-1)==nearest.id: siege.strength = nearest.strength
 			text = "%s sends supplies to %s (+%d strength)." % [NAMES[site],nearest.name,gain]
 		else: text = "%s funded %s."%[NAMES[site],FACTIONS[faction].replace("The ","the ")]
-	elif w.owners[site]==faction:
+	elif can_defend(w,faction,site):
 		var gain := mini(amount,120-w.garrison[site])
 		w.garrison[site] += gain
 		w.stock[site] = mini(60,w.stock[site]+amount)
 		if w.sieges[site]:
 			w.sieges[site].progress = maxi(1,w.sieges[site].progress-amount)
 		text = "%s reinforced (+%d garrison)."%[NAMES[site],gain]
-	elif w.sieges[site].get("faction",-1)==faction:
+	elif w.sieges[site] and Diplomacy.allied(w,w.sieges[site].faction,faction):
 		var siege:Dictionary = w.sieges[site]
 		var leader := party(w,siege.leader)
 		leader.strength = mini(120,leader.strength+amount)
@@ -829,6 +863,46 @@ static func _intercept(w:Dictionary,p:Dictionary,company:Vector2) -> bool:
 	p.route = Geo.path(p.pos,Geo.PLACES[p.target])
 	return true
 
+# The ordinary ownership changes at the end of a march can invalidate
+# another column's destination just as surely as a treaty can.
+static func _legal_order(w:Dictionary,p:Dictionary) -> bool:
+	if p.action in ["assault","claim"]:
+		return can_attack(w,p.faction,p.target)
+	if p.action=="relief":
+		return can_defend(w,p.faction,p.target)
+	if p.action=="patrol":
+		# Do not keep defending a former ally after the pact lapses.
+		return Diplomacy.allied(w,p.faction,w.owners[p.target]) or can_attack(w,p.faction,p.target)
+	return true
+
+static func _recall(w:Dictionary,p:Dictionary):
+	var base := _base(w,p)
+	_order(p,base,"patrol" if can_defend(w,p.faction,base) else "muster")
+	p.next_order = w.hour
+
+static func _stand_down(w:Dictionary):
+	for p in w.parties:
+		if _legal_order(w,p): continue
+		if p.wait:
+			# Occupation, rest and muster timers must survive a council vote.
+			p.action = "patrol" if can_defend(w,p.faction,p.target) else "muster"
+			continue
+		_recall(w,p)
+
+## Reconcile only incompatible military action. Peace costs neither side
+## a battle, a casualty, or a new roll of the campaign dice.
+static func realign(w:Dictionary):
+	for p in w.parties:
+		if not p.fight or p.id>p.enemy: continue
+		var q := party(w,p.enemy)
+		if not _hostile(w,p,q): _disengage(p,q)
+	for i in 6:
+		if w.sieges[i] and not can_attack(w,w.sieges[i].faction,i):
+			w.sieges[i] = {}
+			_news(w,"The siege of %s ended by treaty."%NAMES[i])
+	_stand_down(w)
+	Writs.refresh(w)
+
 ## One call advances one hour. The world is autonomous when no enemies are
 ## specified, in a settlement, or while the company is outside patrol reach.
 static func tick(w:Dictionary,company:=Vector2.INF,enemies:Array=[],cooldowns:Dictionary={}) -> void:
@@ -842,7 +916,11 @@ static func tick(w:Dictionary,company:=Vector2.INF,enemies:Array=[],cooldowns:Di
 		_advance(w,p)
 	_contacts(w)
 	for site in 6: _siege(w,site)
-	Writs.refresh(w)
+	if Diplomacy.tick(w):
+		realign(w)
+	else:
+		_stand_down(w)
+		Writs.refresh(w)
 
 static func _number(record:Dictionary,key:String,low:int,high:int=2147483647) -> bool:
 	var x = record.get(key)
@@ -867,6 +945,7 @@ static func _valid(w:Dictionary,legacy:bool) -> bool:
 	for key in ["hour","captures","battles","deliveries","robberies"]:
 		if not _number(w,key,0): return false
 	if not _number(w,"rng",1,MODULUS-1) or not w.get("freed") is bool: return false
+	if not Diplomacy.valid(w): return false
 	if not _numbers(w.get("owners"),sites,0,2) or (not w.freed and w.owners[5]!=0): return false
 	if not _numbers(w.get("garrison"),6,0,120) or not _numbers(w.get("stock"),6,0,60): return false
 	if not _numbers(w.get("treasury"),3,0,350) or not _numbers(w.get("truce"),6,0,w.hour+72): return false
@@ -901,7 +980,7 @@ static func _valid(w:Dictionary,legacy:bool) -> bool:
 	for p in w.parties:
 		if p.fight:
 			var q := party(w,p.enemy)
-			if q.enemy!=p.id or q.fight!=p.fight or not _hostile(p,q): return false
+			if q.enemy!=p.id or q.fight!=p.fight or not _hostile(w,p,q): return false
 	for i in 6:
 		var siege = w.sieges[i]
 		if not siege is Dictionary: return false
@@ -909,5 +988,11 @@ static func _valid(w:Dictionary,legacy:bool) -> bool:
 		if not _number(siege,"leader",1,columns) or not _number(siege,"faction",0,2): return false
 		if not _number(siege,"strength",1,120) or not _number(siege,"progress",1,99): return false
 		var p := party(w,siege.leader)
-		if p.strength==0 or p.faction!=siege.faction or p.faction==w.owners[i] or p.target!=i or p.action!="assault": return false
+		if p.strength==0 or p.faction!=siege.faction or not can_attack(w,p.faction,i) or p.target!=i or p.action!="assault": return false
+	# Older all-war saves can contain obsolete orders after an ownership
+	# change. New diplomatic states must never send troops across a truce.
+	for p in w.parties:
+		if _legal_order(w,p): continue
+		if w.diplomacy.changes>0: return false
+		if p.faction!=w.owners[p.target] and not can_attack(w,p.faction,p.target): return false
 	return true

@@ -178,7 +178,7 @@ static func _detail(h, job: Dictionary) -> void:
 		status = "You will miss this clash. You can still track the band if it survives."
 	if late:
 		status = "A normal march would miss the deadline. Check the forced route." if delivery else "Even a forced march may miss the deadline at this distance."
-	if job.forbidden: status = "Enemy commission. Open Factions to review your standing and contract."
+	if job.forbidden: status = job.blocked + "   ·   Open Diplomacy [P] to review the current treaties."
 	h.tx(status, 664, 676, 19, h.CORAL if late or job.forbidden else (h.MINT if job.accepted and job.ready else h.TEXT), h.body, 758)
 	var enabled: bool = job.accepted and job.ready
 	var tip := "Hand over %d rations." % job.food if delivery else "Open the field briefing and review your orders."

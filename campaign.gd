@@ -113,6 +113,7 @@ var journal: Array
 var battle: Dictionary
 var event: Dictionary
 var status: String
+const Diplomacy = preload("res://diplomacy.gd")
 const Service = preload("res://service.gd")
 var service:Dictionary
 var service_until:int
@@ -312,8 +313,13 @@ func writ_order(id:int) -> Dictionary:
 
 func _war_hour() -> void:
 	var before := Contracts.signed(self)
+	var previous:int = war.diplomacy.changes
 	War.tick(war,march.pos if march.site<0 else Vector2.INF,Service.enemies(self),contacts.parties)
 	Contracts.reconcile(self,before)
+	if previous!=war.diplomacy.changes:
+		Service.realign(self)
+		for i in range(war.diplomacy.changes-previous-1,-1,-1):
+			_note(war.diplomacy.news[i].get_slice("   ",1))
 	Service.tick(self)
 
 
@@ -1070,7 +1076,7 @@ func finish_battle(report: Dictionary) -> String:
 		if victory: result += Service.victory(self,mission)
 	elif victory:
 		var accepted := Contracts.signed(self)
-		if not Service.hostile(self,war.owners[mission.site]):
+		if Service.can_aid(self,war.owners[mission.site]):
 			War.support(war, mission.site, war.owners[mission.site], 9)
 		Contracts.reconcile(self,accepted)
 		if mission.kind == "final": war.freed = true
@@ -1347,9 +1353,11 @@ func load_game(path: String = SAVE_PATH) -> bool:
 			return false
 		data.war = War.fresh(data.seed)
 		data.war.hour = (data.day-1)*24
+		data.war.diplomacy = Diplomacy.fresh(data.war)
 		if data.get("wins") is Array and data.wins.size()==6: data.war.freed = data.wins[5] != 0
 		data.march = March.fresh(data.strategy.position)
 		data.contacts = Encounters.fresh()
+	if data is Dictionary and data.get("war") is Dictionary and not Diplomacy.ensure(data.war): return false
 	if data is Dictionary and not data.has("plot"):
 		if not data.get("strategy") is Dictionary or not Strategy.expand_legacy(data.strategy): return false
 		if not data.get("war") is Dictionary or not War.expand_legacy(data.war): return false

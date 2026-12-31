@@ -95,6 +95,7 @@ func _check_legacy(filename:String, old:Dictionary):
 		assert(g.march==March.fresh(position) and g.contacts==Encounters.fresh())
 		var initial := War.fresh(old.seed)
 		initial.hour = (old.day-1)*24
+		initial.diplomacy = Campaign.Diplomacy.fresh(initial)
 		initial.freed = old.wins[5]>0
 		assert(g.war==initial)
 	if not old.has("plot"):

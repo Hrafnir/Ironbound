@@ -293,7 +293,23 @@ func _hour():
 	var was_waiting:bool = not g.march.moving
 	var accepted:int = g.signed_writs.size()
 	var patron:int = g.Service.employer(g)
+	var council:int = g.war.diplomacy.changes
 	var result := March.tick(g)
+	var change := ""
+	if council!=g.war.diplomacy.changes:
+		if intent and not g.march.moving:
+			chasing = -1
+			intent = {}
+		if patron>=0 and g.service:
+			for pair in g.Diplomacy.PAIRS:
+				if patron not in pair: continue
+				var other:int = pair[1] if pair[0]==patron else pair[0]
+				var record:Dictionary = g.war.diplomacy.pairs[g.Diplomacy.index(patron,other)]
+				if record.since==g.war.hour:
+					if change: change += "   ·   "
+					change += War.FACTIONS[other]+" — "+g.Service.status(g,other)
+			if change: change = "New orders   ·   "+change+"   [P]"
+		elif not g.service: ui.say(g.war.diplomacy.news[0]+"   [P]")
 	if accepted>g.signed_writs.size() and g.writ_news:
 		ui.say(g.writ_news[0])
 	if g.status!="active":
@@ -327,6 +343,10 @@ func _hour():
 		selected = guard.id
 		caught = true
 		ui.say("Bandits block the road. Choose your response.")
+		return
+	if change:
+		pause()
+		ui.say(change)
 		return
 	if patron>=0 and not g.service:
 		pause()

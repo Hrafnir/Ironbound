@@ -4,6 +4,7 @@ const Briefing = preload("res://briefing.gd")
 const WarContracts = preload("res://war_contracts_panel.gd")
 const Quests = preload("res://quests.gd")
 const SavePanel = preload("res://save_panel.gd")
+const DiplomacyPanel = preload("res://diplomacy_panel.gd")
 const ServicePanel = preload("res://service_panel.gd")
 const WarRoom = preload("res://war_room.gd")
 
@@ -18,6 +19,7 @@ func _draw():
 			"quests": Quests.render(self)
 			"war": WarRoom.render(self)
 			"service": ServicePanel.render(self)
+			"diplomacy": DiplomacyPanel.render(self)
 			"engage": Briefing.render(self)
 			"oath": _oath()
 			"recruit": _market()
@@ -438,7 +440,7 @@ func _help():
 		["fame","Free the prisoners","Press J to follow The Winter Tithe. Start at Stoneford. Show on map selects the next destination. Contracts and deliveries pay once."],
 		["move","On the road","Click land to march or a banner to meet a party. Right-click to halt. Space pauses time. Drag to pan, scroll to zoom. F finds your company. G opens the war room."],
 		["shop","Gear and talents","Press I to equip loot. Click a portrait to choose a memory and train. Learn core talents to unlock disciplines. Hits in victories build weapon mastery."],
-		["battle","Choose a banner","Press R for Factions. Sign for 7, 14 or 28 days and inherit your employer’s enemies. K opens war contracts. Join a siege or field battle from Battles."],
+		["battle","Choose a banner","P shows wars, peace and alliances. R opens faction service. Your enemies change with your employer’s treaties. K opens war contracts."],
 		["book","Save and load","Open the menu to save (Shift + S) or load (Shift + L). Battle start lets you try again after a loss. Autosaves never replace your six manual saves."]]
 	if g.status=="active" and g._wins[5]>0:
 		guide[0] = ["fame","The free valley","You freed the prisoners. Finish outstanding contracts and fight on the roads to find relics. Harder fights and kept oaths improve your chances."]

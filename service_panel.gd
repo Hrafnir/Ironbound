@@ -3,6 +3,7 @@ extends RefCounted
 ## signs on behalf of the company, even when a term is already selected.
 const Service = preload("res://service.gd")
 const War = preload("res://war.gd")
+const Diplomacy = preload("res://diplomacy.gd")
 const Room = preload("res://war_room.gd")
 const SCENES := [0, 2, 3]
 const RIGHTS := [
@@ -21,13 +22,15 @@ static func render(h) -> void:
 	h._box(Rect2(143, 53, 1314, 794), false)
 	h.icon("quill", 196, 102, 39)
 	h.tx("Under Contract", 231, 115, 36, h.PALE, h.title, 314)
-	h.line(560, 86, 560, 119)
-	h.tx(_stamp(hour), 586, 111, 20, h.GOLD, h.strong, 187)
+	h.line(531, 86, 531, 119)
+	h.tx(_stamp(hour), 552, 111, 19, h.GOLD, h.strong, 153)
 	var allegiance: String = "Independent" if patron < 0 else "Serving " + War.FACTIONS[patron]
-	h.tx(allegiance, 783, 111, 19, h.MINT if patron >= 0 else h.TEXT, h.strong, 202, h.C)
-	h.icon("coin", 1031, 104, 24)
-	h.tx("%d gold" % g.gold, 1051, 111, 19, h.GOLD, h.strong, 108)
-	h.button(Rect2(1172, 80, 177, 45), "war", "War room", "battle", false, true, "Review garrisons, sieges and field battles.")
+	h.tx(allegiance, 707, 111, 18, h.MINT if patron >= 0 else h.TEXT, h.strong, 177, h.C)
+	h.icon("coin", 915, 104, 23)
+	h.tx("%d gold" % g.gold, 934, 111, 18, h.GOLD, h.strong, 86)
+	h.button(Rect2(1028, 80, 174, 45), "diplomacy", "Diplomacy  [P]", "crown", false, true,
+		"Review wars, peace agreements and alliances.", 17)
+	h.button(Rect2(1215, 80, 147, 45), "war", "War room", "battle", false, true, "Review garrisons, sieges and field battles.", 17)
 	h.button(Rect2(1379, 80, 44, 45), "back", "", "close", false, true, "Close  [Esc]")
 	h.rule(176, 141, 1248, true)
 	h.line(601, 166, 601, 813)
@@ -37,7 +40,7 @@ static func render(h) -> void:
 	h.tx("Select a banner", 361, 182, 18, h.MUTED, h.body, 214, h.R)
 	for faction in 3:
 		_card(h, faction, faction == selected)
-	_rights(h)
+	_rights(h, selected if patron < 0 else patron)
 	_banner(h, selected, patron)
 	var offer := {}
 	if patron < 0:
@@ -102,13 +105,25 @@ static func _card(h, faction: int, selected: bool) -> void:
 		if tick == rank: h.lozenge(x, y + 100, 3, color)
 
 
-static func _rights(h) -> void:
+static func _foes(w: Dictionary, patron: int) -> PackedStringArray:
+	var names := PackedStringArray()
+	for faction in War.FACTIONS.size():
+		if Diplomacy.at_war(w, patron, faction): names.append(War.FACTIONS[faction])
+	return names
+
+
+static func _rights(h, patron: int) -> void:
 	h.rule(177, 641, 398, true)
-	h.tx("ENEMY TERRITORY", 177, 679, 14, h.GOLD, h.small)
-	h.para("Patrols can intercept the company. Fight or slip away at a cost of 4 morale.",
-		177, 711, 398, 18, h.TEXT, h.body, 1.22)
-	h.para("Enemy rations cost 12 extra gold. You lose access to gear, recruits and war contracts.",
-		177, 768, 398, 18, h.MUTED, h.body, 1.22)
+	var label := "ENEMY TERRITORY"
+	var patrol := "Enemy patrols may intercept you. Fight or slip away at a cost of 4 morale."
+	var trade := "Enemy rations cost 12 extra gold. You lose access to gear, recruits and war contracts."
+	if _foes(h.g.war, patron).is_empty():
+		label = "PEACETIME SERVICE"
+		patrol = "No faction is at war with this employer. All markets remain open during service."
+		trade = "Your obligations change with the treaties. Review the next council in Diplomacy."
+	h.tx(label, 177, 679, 14, h.GOLD, h.small)
+	h.para(patrol, 177, 711, 398, 18, h.TEXT, h.body, 1.22)
+	h.para(trade, 177, 768, 398, 18, h.MUTED, h.body, 1.22)
 
 
 static func _banner(h, faction: int, patron: int) -> void:
@@ -175,18 +190,42 @@ static func _account(h, hour: int) -> void:
 
 
 static func _obligations(h, patron: int, serving: bool) -> void:
-	var rivals := PackedStringArray()
-	for i in 3:
-		if i != patron: rivals.append(War.FACTIONS[i])
+	var w: Dictionary = h.g.war
+	var foes := _foes(w, patron)
 	h.rule(629, 485, 793, true)
-	h.icon("battle", 642, 514, 25)
-	h.tx("Enemies" if serving else "New enemies", 664, 521, 19, h.CORAL, h.strong, 149)
-	h.tx("   ·   ".join(rivals), 819, 521, 20, h.PALE, h.strong, 603, h.R)
-	h.tx("You cannot fight your employer or aid either rival while in service.", 629, 557, 20, h.TEXT, h.body, 792)
+	h.tx("TREATIES" if serving else "IF YOU SIGN", 629, 519, 14, h.GOLD, h.small, 164)
+	var x := 807
+	var has_peace := false
+	var has_ally := false
+	for i in War.FACTIONS.size():
+		if i == patron: continue
+		var status := "At peace"
+		var color: Color = h.GOLD
+		if Diplomacy.at_war(w, patron, i):
+			status = "Enemy"
+			color = h.CORAL
+		elif Diplomacy.allied(w, patron, i):
+			status = "Ally"
+			color = h.MINT
+			has_ally = true
+		else: has_peace = true
+		h.lozenge(x + 5, 513, 5, Room.TINTS[i])
+		h.tx(War.FACTIONS[i], x + 20, 520, 19, h.TEXT, h.strong, 159)
+		h.tx(status, x + 179, 520, 19, color, h.strong, 99, h.R)
+		x += 327
+	var duty := "Fight for your employer. You cannot attack its forces or aid its enemies."
+	if has_ally: duty = "Your employer and its allies are protected. You may fight for either."
+	if has_peace:
+		duty = "Trade with peaceful factions and defend them against bandits. Stay out of their wars."
+		if has_ally: duty = "Fight for allies. Trade with peaceful factions and protect them only from bandits."
+	h.tx(duty, 629, 556, 20, h.TEXT, h.body, 792)
 	h.icon("coin", 641, 590, 24)
-	h.tx("Earn %d gold for each field victory against a rival." % Service.BONUS, 665, 597, 19, h.MINT, h.strong, 748)
+	var pay := "Earn %d gold per field victory against an enemy faction." % Service.BONUS
+	if foes.is_empty(): pay = "Daily pay continues. No faction victory bonuses while at peace."
+	h.tx(pay, 665, 597, 19, h.MINT, h.strong, 748)
 	h.icon("fame", 641, 622, 24)
-	var honor := "Win at least once to gain 1 standing when the term ends."
+	var honor := "Win against an enemy faction to gain 1 standing at the end of the term."
+	if foes.is_empty(): honor = "A new war could make victory bonuses available again."
 	if serving and h.g.service.wins > 0: honor = "Victory secured. Complete the term for 1 standing."
 	if h.g.reputation[War.FACTIONS[patron]] == 3: honor = "You already hold the highest standing with " + War.FACTIONS[patron] + "."
 	h.tx(honor, 665, 629, 19, h.MINT, h.strong, 748)
@@ -197,12 +236,12 @@ static func _obligations(h, patron: int, serving: bool) -> void:
 static func _conflicts(g, faction: int) -> String:
 	var count := 0
 	for job in g.Contracts.signed(g):
-		if job.faction != faction: count += 1
+		if not Service.writ_allowed(g, job, faction): count += 1
 	var losses := PackedStringArray()
-	if count: losses.append("%d rival %s" % [count, "order" if count == 1 else "orders"])
+	if count: losses.append("%d conflicting %s" % [count, "order" if count == 1 else "orders"])
 	if g.contacts.support:
 		for party in g.war.parties:
-			if party.name == g.contacts.support and party.faction >= 0 and party.faction != faction:
+			if party.name == g.contacts.support and party.faction >= 0 and not Diplomacy.allied(g.war, faction, party.faction):
 				losses.append("support from " + party.name)
 				break
 	return "Signing cancels " + " and ".join(losses) + "." if losses else ""
@@ -214,10 +253,17 @@ static func _actions(h, faction: int, patron: int, offer: Dictionary) -> void:
 		_confirmation(h, pending, faction, patron, offer)
 		return
 	if patron >= 0 and patron != faction:
-		h.tx("Your agreement with %s makes %s an enemy." % [War.FACTIONS[patron], War.FACTIONS[faction]],
-			629, 687, 20, h.PALE, h.strong, 793)
-		h.tx("When service ends, your standing with this faction will determine how it treats you.",
-			629, 720, 19, h.MUTED, h.body, 793)
+		var name: String = War.FACTIONS[faction]
+		var message := "Your employer is at peace with %s." % name
+		var policy := "Trade and protect civilians from bandits. You cannot take sides in this faction’s wars."
+		if Diplomacy.at_war(h.g.war, patron, faction):
+			message = "%s is at war with your employer." % name
+			policy = "Enemy patrols can intercept you. A peace agreement ends this hostility."
+		elif Diplomacy.allied(h.g.war, patron, faction):
+			message = "%s is allied with your employer." % name
+			policy = "You can serve both banners. Their forces are protected by your agreement."
+		h.tx(message, 629, 687, 20, h.PALE, h.strong, 793)
+		h.tx(policy, 629, 720, 19, h.MUTED, h.body, 793)
 		h.button(Rect2(629, 747, 793, 62), "service_select/%d" % patron,
 			"View contract with " + War.FACTIONS[patron], "quill", false, true, "Return to your employer’s terms.", 21)
 		return
@@ -261,7 +307,10 @@ static func _confirmation(h, pending: String, faction: int, patron: int, offer: 
 		"sign":
 			question = "Serve %s for %d days at %d gold a day?" % [War.FACTIONS[faction], offer.days, offer.rate]
 			consequence = _conflicts(h.g, faction)
-			if not consequence: consequence = "Both rivals become enemies. Leaving early costs 2 standing and 8 morale."
+			if not consequence:
+				var foes := _foes(h.g.war, faction)
+				consequence = "No enemies today. Your obligations will follow your employer’s treaties."
+				if foes: consequence = "Enemies now   ·   " + " and ".join(foes) + ". Treaties may change during service."
 			action = "sign_service"
 			label = "Seal contract"
 		"break":

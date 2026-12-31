@@ -36,6 +36,7 @@ var quest_site := -1
 var service_faction := 0
 var service_term := 0
 var service_confirm := ""
+var treaty_index := 0
 var writ_id := 0
 var writ_page := 0
 var writ_eta := -1
@@ -291,6 +292,7 @@ func _input(event):
 			KEY_J: command("quests")
 			KEY_K: command("writs")
 			KEY_R: command("service")
+			KEY_P: command("diplomacy")
 			KEY_F11: _fullscreen()
 			KEY_H:
 				if not modal: open("help")
@@ -582,7 +584,7 @@ func _service_command(action:String,index:int):
 	if in_battle or game._blocked() or atlas.caught: return
 	var patron := Campaign.Service.employer(game)
 	if action in ["service","service_at"]:
-		if modal not in ["","war","writs","service","log"]: return
+		if modal not in ["","war","writs","service","log","diplomacy"]: return
 		if modal=="service" and action=="service":
 			_back()
 			return
@@ -619,6 +621,9 @@ func _service_command(action:String,index:int):
 				"break": say(Campaign.Service.break_contract(game))
 				"amends": say(Campaign.Service.amends(game,selected))
 			atlas.last_key.clear()
+			if not game.march.moving and atlas.chasing>0:
+				atlas.chasing = -1
+				atlas.recenter()
 			_store()
 			_pending()
 			_ignore_frame = Engine.get_process_frames()
@@ -640,7 +645,29 @@ func command(key:String):
 	if action in ["service","service_at","service_select","sign_service","break_service","amends","term","cancel_service"]:
 		_service_command(action,choice)
 		return
-	if action=="war" and modal=="service":
+	if action=="diplomacy":
+		if in_battle or game._blocked() or atlas.caught: return
+		if modal=="diplomacy":
+			open("")
+			return
+		if modal not in ["","war","writs","service","log"]: return
+		service_confirm = ""
+		treaty_index = 0
+		var latest := -1
+		var patron := Campaign.Service.employer(game)
+		for i in 3:
+			if patron>=0 and patron not in Campaign.Diplomacy.PAIRS[i]: continue
+			var since:int = game.war.diplomacy.pairs[i].since
+			if since>latest:
+				treaty_index = i
+				latest = since
+		toast_left = 0
+		open("diplomacy")
+		return
+	if action=="treaty":
+		if modal=="diplomacy" and choice in [0,1,2]: treaty_index = choice
+		return
+	if action=="war" and modal in ["service","diplomacy"]:
 		service_confirm = ""
 		atlas.command_map("war",0)
 		return

@@ -148,7 +148,7 @@ func _label(item:Array):
 	draw_rect(r.grow(2),Color("130f0ceb"))
 	panel(r,Color("36514a") if big else Color("292b28"),Color("142123") if big else Color("101312"))
 	var enemy := Campaign.Service.hostile(g,owner)
-	var frame_color := CORAL if enemy else (MINT if active or Campaign.Service.employer(g)==owner else BRASS)
+	var frame_color := CORAL if enemy else (MINT if active or (g.service and Campaign.Service.can_aid(g,owner)) else BRASS)
 	frame(r,PALE if big else frame_color)
 	if enemy: draw_line(Vector2(r.position.x+2,r.position.y+2),Vector2(r.end.x-2,r.position.y+2),CORAL,1.7,true)
 	var x := r.position.x+16
@@ -246,8 +246,8 @@ func _traveler(p:Dictionary):
 		occupied.append(mark)
 		var relation := Campaign.Service.status(g,alliance) if alliance>=0 else "Outlaw"
 		var hovered := hot(mark.intersection(MAP),"party/%d"%p.id,"%s  ·  %s  ·  %d strength  ·  %s"%[p.name,KINDS[p.kind],p.strength,relation])
-		if Campaign.Service.hostile(g,alliance) or relation=="Employer":
-			draw_arc(at,10.5,0,TAU,32,MINT if relation=="Employer" else CORAL,2.0,true)
+		if Campaign.Service.hostile(g,alliance) or relation in ["Employer","Ally"]:
+			draw_arc(at,10.5,0,TAU,32,MINT if relation in ["Employer","Ally"] else CORAL,2.0,true)
 		for job in g.war.writs.open:
 			if job.kind=="hunt" and job.target==p.id and job.id in g.signed_writs:
 				draw_arc(at,12,0,TAU,32,MINT,2.0,true)
@@ -277,7 +277,7 @@ func _traveler(p:Dictionary):
 	draw_rect(r.grow(2),INK)
 	draw_rect(r,color.darkened(0.30))
 	frame(r,PALE if over or selected==p.id else (LIGHT[alliance] if alliance>=0 else MUTED))
-	if hostile or (alliance>=0 and Campaign.Service.employer(g)==alliance):
+	if hostile or (alliance>=0 and g.service and Campaign.Service.can_aid(g,alliance)):
 		var border := CORAL if hostile else MINT
 		frame(r.grow(2),border)
 		lozenge(at.x,at.y+15,4,border)
@@ -378,15 +378,17 @@ func _roster():
 	tx("%d / 6"%g.roster.size(),263,777,17,GOLD,strong)
 	button(Rect2(325,751,162,37),"service","Factions   [R]","crown",false,not caught,"Standing, pay and military service.",17)
 	button(Rect2(502,751,220,37),"inventory","Inventory    [ I ]","armor",false,true,"Compare gear, visit the merchant and equip the company.",17)
+	var news:bool = g.war.diplomacy.pairs.any(func(t): return t.since>0 and t.since+3>g.war.hour)
+	button(Rect2(736,751,178,37),"diplomacy","Diplomacy  [P]","quill",news,not caught,"Wars, peace and alliances. Inspect each treaty.",17)
 	if g.service:
 		var days := ceili((g.service.end-g.war.hour)/24.0)
 		var badge:String = War.FACTIONS[g.service.faction]+"   ·   %d d"%days
-		button(Rect2(736,751,178,37),"service",badge,"",false,not caught,"Under contract   ·   +%d gold per day"%g.service.rate,16)
-	else: rule(749,769,128,true)
-	icon("coin",933,770,21)
-	var wages := "Wages   %d gold per day"%g.wages()
-	if g.service: wages = "Pay +%d   ·   Wages −%d / day"%[g.service.rate,g.wages()]
-	tx(wages,954,777,17,MINT if g.service else MUTED,strong,215,R)
+		var over := hot(Rect2(927,750,244,39),"service","Under contract   ·   +%d gold per day"%g.service.rate)
+		tx(badge,927,764,16,PALE if over else GOLD,strong,242,R)
+		tx("Pay +%d   ·   Wages −%d / day"%[g.service.rate,g.wages()],927,784,16,MINT,strong,242,R)
+	else:
+		icon("coin",933,770,21)
+		tx("Wages   %d gold per day"%g.wages(),954,777,17,MUTED,strong,215,R)
 	var total := mini(g.roster.size()+1,6)
 	var step := 1150.0/maxi(4,total)
 	for i in total:
@@ -640,8 +642,8 @@ func _party_panel(p:Dictionary):
 		button(Rect2(1220,603,350,53),"halt","Break pursuit","move")
 		return
 	var tip := "Review the target, risks and reward. You command the battle."
-	var allied:bool = p.faction>=0 and p.faction==Campaign.Service.employer(g)
+	var protected:bool = g.service and p.faction>=0 and not Campaign.Service.hostile(g,p.faction)
 	var label:String = "Fight or evade" if caught and p.faction>=0 else Field.DIRECT[p.kind]
-	button(Rect2(1220,600,350 if caught else 214,57),key,"Employer" if allied else label,"battle",not allied,not allied,"You cannot attack your employer." if allied else tip,19)
+	button(Rect2(1220,600,350 if caught else 214,57),key,Campaign.Service.status(g,p.faction) if protected else label,"battle",not protected,not protected,"Your employer forbids this attack." if protected else tip,19)
 	if not caught:
 		button(Rect2(1445,600,125,57),"pursue" if far else "home_map","Follow" if far else "Back","move" if far else "pin",false,true,"Approach without attacking." if far else "Return to company.")

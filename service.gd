@@ -2,6 +2,7 @@ extends RefCounted
 ## A retainer changes who the company serves. Permanent standing is a
 ## separate ledger, so a temporary war never overwrites an old friendship.
 const War = preload("res://war.gd")
+const Diplomacy = preload("res://diplomacy.gd")
 const DAYS := [7,14,28]
 const BASE := [10,13,16]
 const BONUS := 25
@@ -16,8 +17,23 @@ static func employer(g) -> int:
 static func hostile(g, faction:int) -> bool:
 	if faction not in [0,1,2]: return false
 	var patron := employer(g)
-	if patron>=0: return faction!=patron
+	if patron>=0: return Diplomacy.at_war(g.war,patron,faction)
 	return g.reputation[War.FACTIONS[faction]]<=-2
+
+
+# A peace guarantees safe passage. Military support is reserved for
+# the employer and its allies. Civilian bounties remain open in peacetime.
+static func can_aid(g,faction:int) -> bool:
+	if faction not in [0,1,2]: return false
+	var patron := employer(g)
+	if patron<0: return not hostile(g,faction)
+	return Diplomacy.allied(g.war,patron,faction)
+
+
+static func writ_allowed(g,job:Dictionary,patron:int) -> bool:
+	if patron<0: return g.reputation[War.FACTIONS[job.faction]]>-2
+	if job.kind=="hunt": return not Diplomacy.at_war(g.war,patron,job.faction)
+	return Diplomacy.allied(g.war,patron,job.faction)
 
 
 static func enemies(g) -> Array:
@@ -35,6 +51,7 @@ static func rank(g, faction:int) -> int:
 static func status(g, faction:int) -> String:
 	if employer(g)==faction: return "Employer"
 	if hostile(g,faction): return "Enemy" if g.service else "Hostile"
+	if g.service: return "Ally" if can_aid(g,faction) else "At peace"
 	return ["Wary","Neutral","Friendly","Trusted","Honoured"][rank(g,faction)+1]
 
 
@@ -78,15 +95,28 @@ static func amends(g,faction:int) -> String:
 static func release_conflicts(g) -> int:
 	var released := 0
 	for job in g.Contracts.signed(g):
-		if hostile(g,job.faction):
-			g.drop_writ(job.id)
+		if not writ_allowed(g,job,employer(g)):
+			g.signed_writs.erase(job.id)
+			g.Contracts._news(g,"Released · "+g.Contracts.title(g.war,job))
 			released += 1
 	if g.contacts.support:
 		for p in g.war.parties:
-			if p.name==g.contacts.support and hostile(g,p.faction):
+			if p.name==g.contacts.support and not can_aid(g,p.faction):
 				g._note("%s withdrew their support."%p.name)
 				g.contacts.support = ""
 				break
+	return released
+
+
+static func realign(g) -> int:
+	var released := release_conflicts(g)
+	var intent:Dictionary = g.march.get("intent",{})
+	if not intent: return released
+	var options:Array = g.Field.choices(g.war,intent.target,g._seed)
+	var side:int = maxi(0,intent.side)
+	if side>=options.size() or options[side].mode!=intent.mode or field_block(g,options[side]):
+		g.March.stop(g)
+		g._note("Field orders cancelled. The front has changed.")
 	return released
 
 
@@ -97,7 +127,7 @@ static func sign(g,faction:int,term:int) -> String:
 	g.service = {"faction":faction,"term":term,"rate":terms.rate,"start":g.war.hour,
 		"end":g.war.hour+24*terms.days,"wins":0,"paid":0}
 	g.service_until = 0
-	var released := release_conflicts(g)
+	var released := realign(g)
 	var message := "Entered the service of %s for %d days at %d gold a day." % [War.FACTIONS[faction],terms.days,terms.rate]
 	if released: message += " Released %d rival orders." % released
 	return g._note(message)
@@ -110,6 +140,7 @@ static func break_contract(g) -> String:
 	g.service = {}
 	g.service_until = g.war.hour+NOTICE
 	g._repute(name,-2)
+	release_conflicts(g)
 	g._spirits(-8)
 	var message:String = g._note("Broke faith with %s. −2 standing, −8 morale. No new contracts for three days."%name)
 	g._end_check()
@@ -117,8 +148,15 @@ static func break_contract(g) -> String:
 
 
 static func field_block(g,op:Dictionary) -> String:
-	if employer(g)>=0 and op.enemy_faction==employer(g): return "You cannot attack your employer."
-	if g.service and hostile(g,op.ally_faction): return "Your contract forbids fighting for "+War.FACTIONS[op.ally_faction]+"."
+	if not g.service: return ""
+	if op.enemy_faction not in [-1,0,1,2] or op.ally_faction not in [-1,0,1,2]: return "Invalid field orders."
+	if op.enemy_faction==employer(g): return "You cannot attack your employer."
+	if op.enemy_faction>=0 and not hostile(g,op.enemy_faction):
+		if can_aid(g,op.enemy_faction): return "You cannot attack your employer’s ally."
+		return "Your employer is at peace with "+War.FACTIONS[op.enemy_faction]+"."
+	if hostile(g,op.ally_faction): return "Your contract forbids fighting for "+War.FACTIONS[op.ally_faction]+"."
+	if op.enemy_faction>=0 and op.ally_faction>=0 and not can_aid(g,op.ally_faction):
+		return "You may only join your employer or an ally in a faction war."
 	return ""
 
 
@@ -163,6 +201,7 @@ static func tick(g) -> void:
 		g._note("%s paid %d gold for another day of service."%[patron,pay])
 		return
 	g.service = {}
+	release_conflicts(g)
 	var recognition := ""
 	if s.wins>0 and g.reputation[patron]<3:
 		g._repute(patron,1)
@@ -188,5 +227,5 @@ static func valid(data:Dictionary) -> bool:
 		if not op is Dictionary or not op.get("ally_faction") is int or not op.get("enemy_faction") is int: return false
 		if field_block(data,op): return false
 	for id in data.signed_writs:
-		if War.Writs.find(data.war,id).faction!=s.faction: return false
+		if not writ_allowed(data,War.Writs.find(data.war,id),s.faction): return false
 	return true

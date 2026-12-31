@@ -15,19 +15,21 @@ static func render(h) -> void:
 	h._box(Rect2(143, 68, 1314, 764))
 	h.icon("battle", 197, 110, 36)
 	h.tx("War room", 233, 122, 35, h.PALE, h.title, 285)
-	h.line(440, 96, 440, 126)
-	h.tx("Day %d   ·   %02d:00" % [1 + w.hour / 24, w.hour % 24], 465, 118, 20, h.GOLD, h.strong, 181)
+	h.line(421, 96, 421, 126)
+	h.tx("Day %d   ·   %02d:00" % [1 + w.hour / 24, w.hour % 24], 446, 118, 20, h.GOLD, h.strong, 173)
 	var sieges := 0
 	for siege in w.sieges:
 		if siege:
 			sieges += 1
-	var report := "%d %s resolved     ·     %d %s     ·     %d active %s" % [
+	var report := "%d %s    ·    %d %s    ·    %d %s" % [
 		w.battles, "battle" if w.battles == 1 else "battles",
 		w.captures, "capture" if w.captures == 1 else "captures",
 		sieges, "siege" if sieges == 1 else "sieges"]
-	h.tx(report, 648, 117, 18, h.TEXT, h.strong, 482, h.R)
-	h.button(Rect2(1156, 89, 219, 43), "service", "Relations  [R]", "quill", false, true,
-		"Select a banner to review relations and terms of service.", 18)
+	h.tx(report, 623, 117, 18, h.TEXT, h.strong, 349, h.R)
+	h.button(Rect2(995, 89, 183, 43), "service", "Relations  [R]", "quill", false, true,
+		"Select a banner to review relations and terms of service.", 17)
+	h.button(Rect2(1190, 89, 185, 43), "diplomacy", "Diplomacy  [P]", "crown", false, true,
+		"Review wars, peace agreements and alliances.", 17)
 	h.rule(176, 143, 1248, true)
 	for i in 3:
 		_faction(h, w, i)
@@ -86,7 +88,7 @@ static func standing(g, faction: int) -> String:
 
 static func standing_ink(h, faction: int) -> Color:
 	if Service.hostile(h.g, faction): return h.CORAL
-	if faction == Service.employer(h.g): return h.MINT
+	if h.g.service: return h.GOLD if Service.status(h.g, faction) == "At peace" else h.MINT
 	var rank: int = h.g.reputation[War.FACTIONS[faction]]
 	return h.GOLD if rank == 0 else (h.MINT if rank > 0 else h.CORAL)
 

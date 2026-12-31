@@ -43,7 +43,7 @@ static func valid(state: Variant) -> bool:
 static func _available(g) -> bool:
 	if not g.contacts.support: return false
 	for p in g.war.parties:
-		if p.name==g.contacts.support: return not g.Service.hostile(g,p.faction)
+		if p.name==g.contacts.support: return g.Service.can_aid(g,p.faction)
 	return false
 
 
@@ -63,7 +63,7 @@ static func settle(g) -> String:
 	var name: String = g.contacts.support
 	var helped := _available(g)
 	g.contacts.support = ""
-	return (" %s have earned their pay." if helped else " %s joined the enemy and withdrew their support.") % name
+	return (" %s have earned their pay." if helped else " %s withdrew their support under the new terms.") % name
 
 
 static func strength(g) -> int:
@@ -101,6 +101,8 @@ static func _blocked(g, t: Dictionary) -> String:
 	else:
 		if g.Service.hostile(g,t.faction):
 			return "You cannot aid or trade with an enemy."
+		if t.kind in ["army","mercenary"] and not g.Service.can_aid(g,t.faction):
+			return "Your contract forbids military aid to a neutral faction."
 		if g.march.pos.distance_to(t.pos) > RANGE:
 			return "Move closer to this party."
 		if t.fight > 0:
@@ -178,8 +180,10 @@ static func _town(g, site: int) -> Array:
 		var beneficiary:int = owner if order.key=="fortify" else siege.faction
 		if g.Service.hostile(g,beneficiary):
 			order.reason = "You cannot aid an enemy."
-		elif siege and g.Service.employer(g)==(siege.faction if order.key=="fortify" else owner):
-			order.reason = "You cannot attack your employer."
+		elif not g.Service.can_aid(g,beneficiary):
+			order.reason = "Your contract forbids military aid to a neutral faction."
+		elif siege and g.Service.employer(g)>=0 and not g.Service.hostile(g,siege.faction if order.key=="fortify" else owner):
+			order.reason = "Your employer is not at war with the opposing side."
 	return orders
 
 
@@ -204,18 +208,20 @@ static func _army(g, t: Dictionary) -> Array:
 # is quiet, the closest friendly or hostile town becomes the destination.
 # Border companies can be hired to patrol or occupy a local post instead.
 static func _destination(g, party: Dictionary, defend: bool) -> int:
+	if not g.Service.can_aid(g,party.faction): return -1
 	var site := -1
 	var best := -INF
 	var area := War.district(party)
 	var targets := War.posts(area) if area else range(6)
+	var patron:int = g.Service.employer(g)
 	for i in targets:
-		if (g.war.owners[i] == party.faction) != defend:
-			continue
-		if not defend and g.war.owners[i] == g.Service.employer(g):
-			continue
 		var siege: Dictionary = g.war.sieges[i] if i < 6 else {}
-		if not defend and siege and siege.faction != party.faction:
-			continue
+		if defend:
+			if not War.can_defend(g.war,party.faction,i) or not g.Service.can_aid(g,g.war.owners[i]): continue
+		else:
+			if not War.can_attack(g.war,party.faction,i): continue
+			if patron>=0 and not War.can_attack(g.war,patron,i): continue
+			if siege and not War.Diplomacy.allied(g.war,siege.faction,party.faction): continue
 		var score: float = -party.pos.distance_to(Geo.PLACES[i])
 		if siege:
 			score += 4000 + 40 * siege.progress

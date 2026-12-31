@@ -51,7 +51,7 @@ static func render(h):
 	if pick<0:
 		h.tx("Your orders",277,532,25,h.PALE,h.title)
 		var prompt_text := "Choose either banner to see your objective, pay and the effect on your standing. Your allies will act after your turn."
-		if blocked: prompt_text = "Both armies are fighting against your employer. You cannot support either side."
+		if blocked: prompt_text = "Your employer’s treaties prevent you from joining either side in this battle."
 		h.para(prompt_text,277,573,985,22,h.TEXT,h.body,1.32)
 		h.tx("You command the Grey Wolves. Gold rings mark allied troops.",277,656,20,h.MINT,h.strong,1000)
 	else:

@@ -2,6 +2,7 @@ extends RefCounted
 ## Ironbound equipment rules. Campaign owns all IDs, gold and physical items.
 ## An equipment preview is a copy. Only the campaign commits a validated plan.
 const Catalog = preload("res://catalog.gd")
+const Progression = preload("res://progression.gd")
 const STATS := ["armor", "skill", "defense", "power", "morale", "weight", "ward", "crit", "piercing", "mend"]
 const BASE := ["armor", "skill", "defense", "power", "morale"]
 # Indexed by settlement. Four pieces grant both bonuses, once each.
@@ -80,6 +81,7 @@ static func refresh(s: Dictionary, morale: int) -> void:
 		bonus[stat] += s.set_bonus[stat]
 	var main: Dictionary = s.gear.get("main", {})
 	s.weapon = main.get("weapon", "dagger")
+	Progression.apply(s, bonus)
 	s.weapon_name = main.get("name", "Belt knife")
 	s.weapon_level = main.get("level", 0)
 	s.armor_level = s.gear.get("body", {}).get("level", 0)

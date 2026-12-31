@@ -133,7 +133,7 @@ func _spawn(data: Dictionary, team: int) -> void:
 		"hp":int(data.hp), "max_hp":int(data.max_hp), "armor":int(data.armor),
 		"max_armor":int(data.armor), "skill":int(data.skill), "defense":int(data.defense),
 		"power":int(data.power), "morale":int(data.morale), "traits":data.get("traits", []).duplicate(),
-		"ap":capacity, "max_ap":capacity, "guard":false, "snared":false, "kills":0,
+		"ap":capacity, "max_ap":capacity, "guard":false, "snared":false, "kills":0, "hits":0,
 	}
 	_copy_gear(unit, data)
 	units.append(unit)
@@ -262,6 +262,17 @@ func path_to(id: int, p: Vector2i) -> Array[Vector2i]:
 	return path
 
 
+func _guard_desc(actor: Dictionary) -> String:
+	if "brace" not in actor.traits:
+		return GUARD_DESC
+	var reaction := "Counter adjacent misses." if actor.weapon != "bow" else ""
+	if "riposte" in actor.traits and actor.weapon != "bow":
+		reaction = "Counter adjacent misses for +6 damage."
+	if "shelter" in actor.traits:
+		reaction += " Adjacent allies gain +8 defense."
+	return ("Enemies suffer −18 to hit and −7 damage. " + reaction).strip_edges()
+
+
 func actions(id: int) -> Array[Dictionary]:
 	var orders: Array[Dictionary] = []
 	if id < 0 or id >= units.size():
@@ -270,10 +281,12 @@ func actions(id: int) -> Array[Dictionary]:
 	var spec: Dictionary = WEAPONS[actor.weapon]
 	for key in ["attack", "skill", "guard"]:
 		var label := "Guard"
-		var desc := GUARD_DESC
+		var desc := _guard_desc(actor)
 		if key != "guard":
 			label = spec[key]
 			desc = spec.desc if key == "skill" else "Damage %d · Range %d" % [spec.damage + actor.power, spec.reach]
+		if key == "skill" and actor.weapon != "spear" and "hamstring" in actor.traits:
+			desc += " On a hit, the target loses 2 AP next turn."
 		var cost := order_cost(id, key)
 		var enabled: bool = _can_act(id) and actor.ap >= cost and not (key == "guard" and actor.guard)
 		orders.append({"key":key, "name":label, "desc":desc, "cost":cost, "enabled":enabled})
@@ -305,11 +318,20 @@ func preview(id: int, key: String, p: Vector2i) -> Dictionary:
 	if key == "guard":
 		if p != actor.pos or actor.guard:
 			return _invalid("Choose an ally who is not already guarding.", ap_cost)
-		return {"ok":true, "reason":"", "chance":100, "damage":0, "cost":ap_cost, "desc":GUARD_DESC}
+		return {"ok":true, "reason":"", "chance":100, "damage":0, "cost":ap_cost, "desc":_guard_desc(actor)}
 	var target := unit_at(p)
 	if target < 0 or units[target].team == actor.team:
 		return _invalid("Select an enemy.", ap_cost)
 	return _attack_stats(actor, units[target], actor.pos, key)
+
+
+# Nearby effects do not stack. Fallen warriors cannot lend aid.
+func _supported(target: Dictionary, trait_key: String, guarding := false) -> bool:
+	for ally in units:
+		if ally.alive and ally.team == target.team and trait_key in ally.traits:
+			if (not guarding or ally.guard) and distance(target.pos, ally.pos) == 1:
+				return true
+	return false
 
 
 # Preview and execution share every roll modifier and armor calculation.
@@ -330,6 +352,18 @@ func _attack_stats(actor: Dictionary, target: Dictionary, origin: Vector2i, key:
 	if tiles[origin] == "high" and tiles[target.pos] != "high":
 		chance += 10
 		notes.append("High ground +10")
+		if "deadeye" in actor.traits:
+			damage += 5
+			notes.append("Deadeye +5 dmg")
+	if dist >= 2 and "reach" in actor.traits:
+		damage += 2
+		notes.append("Long Reach +2 dmg")
+	if "execute" in actor.traits and target.hp * 2 <= target.max_hp:
+		damage += 5
+		notes.append("Finisher +5 dmg")
+	if _supported(target, "shelter", true):
+		chance -= 8
+		notes.append("Shield Wall −8")
 	if bow:
 		if _adjacent_to(origin, target.team):
 			chance -= 25
@@ -341,6 +375,9 @@ func _attack_stats(actor: Dictionary, target: Dictionary, origin: Vector2i, key:
 		chance += 12
 		damage += 3
 		notes.append("Flanking +12")
+		if "ambush" in actor.traits:
+			damage += 3
+			notes.append("Pincer +3 dmg")
 	if actor.morale >= 75:
 		chance += 5
 		notes.append("Morale +5")
@@ -351,7 +388,11 @@ func _attack_stats(actor: Dictionary, target: Dictionary, origin: Vector2i, key:
 	if target.guard:
 		chance -= 18
 		notes.append("Guard −18")
+		if "brace" in target.traits:
+			notes.append("Brace −3 dmg")
 	if special:
+		if "hamstring" in actor.traits and actor.weapon != "spear":
+			notes.append("Hamstring −2 AP")
 		var mod: int = {"sword":12, "axe":-8, "bow":18, "spear":10, "dagger":0}[actor.weapon]
 		chance += mod
 		if mod:
@@ -386,7 +427,8 @@ func _outcomes(actor: Dictionary, target: Dictionary, base: int, special: bool) 
 
 
 func _damage_split(target: Dictionary, base: int, pierce: int, shred: int) -> Dictionary:
-	var damage := maxi(1, base - (4 if target.guard else 0))
+	var reduction := 7 if "brace" in target.traits else 4
+	var damage := maxi(1, base - (reduction if target.guard else 0))
 	var ward := mini(target.ward, damage - 1)
 	damage -= ward
 	var bypass := floori(damage * pierce / 100.0)
@@ -404,6 +446,7 @@ func act(id: int, key: String, p: Vector2i) -> bool:
 	if not order.ok:
 		return false
 	var actor := units[id]
+	var old_kills: int = actor.kills
 	if key == "move":
 		events.append({"type":"move", "id":id, "from":actor.pos, "to":p, "path":path_to(id, p)})
 		actor.pos = p
@@ -412,6 +455,9 @@ func act(id: int, key: String, p: Vector2i) -> bool:
 	else:
 		_attack(actor, units[unit_at(p)], order, key == "skill")
 	actor.ap = maxi(0, actor.ap - order.cost)
+	if actor.kills > old_kills and "pursuit" in actor.traits:
+		actor.ap = mini(actor.max_ap, actor.ap + 2)
+		_note("%s pursues the foe and regains 2 AP." % actor.name)
 	_check_end()
 	return true
 
@@ -427,14 +473,16 @@ func _guard(actor: Dictionary) -> void:
 func _attack(actor: Dictionary, target: Dictionary, order: Dictionary, special: bool) -> void:
 	if _rng.randi_range(1, 100) <= order.chance:
 		_hit(actor, target, order, special)
-		if special and actor.weapon == "spear" and target.alive:
+		if special and (actor.weapon == "spear" or "hamstring" in actor.traits) and target.alive:
 			target.snared = true
-			_note("%s is hooked and loses 2 AP next turn." % target.name)
+			var effect := "hooked" if actor.weapon == "spear" else "hamstrung"
+			_note("%s is %s and loses 2 AP next turn." % [target.name, effect])
 	else:
 		_strike_event(actor, target, 0, 0, special)
 		_note("%s misses %s." % [actor.name, target.name])
 		if target.guard and target.weapon != "bow" and distance(target.pos, actor.pos) == 1:
-			var riposte := _outcomes(target, actor, 7 + target.power, false)
+			var counter_bonus := 6 if "riposte" in target.traits else 0
+			var riposte := _outcomes(target, actor, 7 + target.power + counter_bonus, false)
 			_hit(target, actor, riposte, false, true)
 	if special and actor.weapon == "sword" and actor.alive:
 		_guard(actor)
@@ -454,6 +502,7 @@ func _hit(actor: Dictionary, target: Dictionary, outcomes: Dictionary, special: 
 	var hit: Dictionary = outcomes.critical if critical else outcomes
 	var damage: int = hit.hp_loss
 	var armor: int = hit.armor_loss
+	actor.hits = actor.get("hits", 0) + 1
 	target.hp -= damage
 	target.armor -= armor
 	_strike_event(actor, target, damage, armor, special, critical)
@@ -465,7 +514,7 @@ func _hit(actor: Dictionary, target: Dictionary, outcomes: Dictionary, special: 
 	var impact := "Critical! " if critical else ""
 	_note(impact + "%s %s %s for %d." % [actor.name, verb, target.name, damage + armor])
 	if target.hp > 0:
-		if damage > 0:
+		if damage > 0 and "steadfast" not in target.traits:
 			target.morale = maxi(0, target.morale - 6)
 		return
 	target.alive = false
@@ -479,7 +528,8 @@ func _hit(actor: Dictionary, target: Dictionary, outcomes: Dictionary, special: 
 		if not unit.alive:
 			continue
 		if unit.team == target.team:
-			unit.morale = maxi(0, unit.morale - 16)
+			if "steadfast" not in unit.traits:
+				unit.morale = maxi(0, unit.morale - (30 if "terror" in actor.traits else 16))
 		elif "rally" in actor.traits:
 			unit.morale = mini(100, unit.morale + 12)
 
@@ -522,11 +572,13 @@ func retreat() -> void:
 func _begin(team: int) -> void:
 	turn = team
 	for unit in units:
-		if team == 0 and unit.alive and unit.mend > 0 and unit.hp < unit.max_hp:
-			var heal := mini(unit.mend, unit.max_hp - unit.hp)
-			unit.hp += heal
-			_note("%s recovers %d health." % [unit.name, heal])
-			events.append({"type":"heal", "id":unit.id, "to":unit.pos, "value":heal})
+		if team == 0 and unit.alive and unit.hp < unit.max_hp:
+			var aid := 3 if _supported(unit, "surgeon") else 0
+			var heal := mini(unit.mend + aid, unit.max_hp - unit.hp)
+			if heal > 0:
+				unit.hp += heal
+				_note("%s recovers %d health." % [unit.name, heal])
+				events.append({"type":"heal", "id":unit.id, "to":unit.pos, "value":heal})
 		if unit.team == team and unit.alive:
 			unit.guard = false
 			unit.ap = unit.max_ap - (2 if unit.snared else 0)
@@ -613,7 +665,7 @@ func report() -> Dictionary:
 	var party := []
 	for unit in units:
 		if unit.team == 0:
-			party.append({"id":unit.party_id, "hp":unit.hp, "kills":unit.kills})
+			party.append({"id":unit.party_id, "hp":unit.hp, "kills":unit.kills, "hits":unit.get("hits", 0)})
 	return {"result":result, "rounds":round_no, "party":party}
 
 
@@ -678,6 +730,8 @@ static func valid_state(data: Dictionary) -> bool:
 		for key in GEAR_STATS:
 			if key in u and (not _whole(u[key]) or u[key] < 0):
 				return false
+		if "hits" in u and (not _whole(u.hits) or u.hits < 0):
+			return false
 		if not u.get("weapon_name", "") is String:
 			return false
 		if not u.get("pos") is Array or u.pos.size() != 2 or not _whole(u.pos[0]) or not _whole(u.pos[1]):

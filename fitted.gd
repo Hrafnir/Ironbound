@@ -1,6 +1,13 @@
 extends RefCounted
 ## Shared item illustrations. Source rectangles exclude the narrowly spaced
 ## edges of adjacent sprites, including the irregular rows of the lower sheets.
+const HELMS = preload("res://art/helms.png")
+const HELMET_BOUNDS := {
+	12:Rect2(7,3,301,301), 84:Rect2(311,3,313,301), 85:Rect2(628,3,326,301),
+	86:Rect2(955,3,300,301), 13:Rect2(1256,3,312,301),
+	87:Rect2(1,308,282,311), 88:Rect2(289,308,346,306), 89:Rect2(637,305,298,303),
+	14:Rect2(0,623,297,378), 90:Rect2(310,623,306,378), 91:Rect2(618,623,300,378),
+	92:Rect2(931,622,313,379), 203:Rect2(1252,607,316,394)}
 const CHESTS = preload("res://art/cuirass.png")
 const STEEL = preload("res://art/harness.png")
 const FIELD = preload("res://art/fieldkit.png")
@@ -33,6 +40,7 @@ static func source(tex:Texture2D,n:int) -> Rect2:
 	return Rect2(n%4*tex.get_width()/4.0+pad,y+3,tex.get_width()/4.0-2*pad,bottom-y-6)
 
 static func region(id:int) -> Array:
+	if id in HELMET_BOUNDS: return [HELMS,HELMET_BOUNDS[id]]
 	if id in VETERAN: return [ROAD,source(ROAD,VETERAN.find(id))]
 	if id in MAIL: return [CHESTS,source(CHESTS,MAIL.find(id))]
 	if id in PLATE: return [STEEL,source(STEEL,PLATE.find(id))]

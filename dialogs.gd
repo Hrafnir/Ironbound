@@ -149,74 +149,12 @@ func _kit_hint(item:Dictionary,anchor:Rect2):
 	para(item.desc,x,bottom+19,298,15,TEXT,body,1.14)
 
 func _hero():
-	var s:Dictionary = g.roster[ui.hero]
-	_box(Rect2(250,85,1100,730))
-	tx("GREY WOLVES",290,136,16,GOLD,small,150)
-	button(Rect2(455,106,137,42),"inventory","Inventory  [ I ]","",false,true,"Equip "+s.name,17)
-	for i in g.roster.size():
-		var r := Rect2(610+i*63,102,49,49)
-		var other:Dictionary = g.roster[i]
-		var over := hot(r,"hero/%d"%i,other.name)
-		portrait(other.portrait,r)
-		frame(r,GOLD if over or s==other else EDGE,s==other)
-		if other.points: icon("star",r.end.x,r.position.y+4,18)
-	coins(1124,139,g.gold)
-	rule(287,171,1025,true)
-	portrait(s.portrait,Rect2(291,196,204,204))
-	frame(Rect2(291,196,204,204),GOLD,true)
-	tx(s.name,523,232,36,PALE,title)
-	tx("%s   ·   %s   ·   Level %d"%[s.background,ROLE[s.weapon],s.level],524,266,18,GOLD,strong,412)
-	para(s.bio,524,302,393,18)
-	tx("XP    %d / %d"%[s.xp,s.xp_next],524,382,17,TEXT,strong)
-	tx(("%d kills" if s.kills!=1 else "%d kill")%s.kills+"   ·   %d gold/day"%s.wage,718,382,16,MUTED,strong,194,R)
-	bar(524,393,389,7,s.xp,s.xp_next,GOLD)
-	line(943,201,943,401,EDGE)
-	var values := [
-		["hp","Health","%d / %d"%[s.hp,s.max_hp]],["armor","Armor",s.armor],
-		["morale","Morale",s.morale],["sword","Accuracy",s.skill],["battle","Damage",Combat.WEAPONS[s.weapon].damage+s.power],
-		["cover","Defense",s.defense]]
-	for i in 6:
-		var x := 971+(i%2)*174
-		var y := 215+(i/2)*57
-		icon(values[i][0],x+10,y-5,20)
-		tx(values[i][1],x+27,y,16,MUTED,strong)
-		tx(values[i][2],x+27,y+25,21,PALE,title)
-	if s.scars:
-		tx("Scarred. The next fall will be fatal.",971,399,17,CORAL,strong,330)
-	else: tx("No lasting wounds",971,399,17,MINT,strong)
-	rule(287,427,1025,true)
-	for i in 2:
-		var slot:String = ["weapon","armor"][i]
-		var price := g.upgrade_cost(s.id,slot)
-		var x := 290+526*i
-		icon(s.weapon if i==0 else "armor",x+15,480,32)
-		var name_text:String = s.weapon_name if i==0 else s.gear.get("body",{}).get("name","No armor")
-		tx(name_text,x+46,473,21,PALE,title,184)
-		var tier:int = s[slot+"_level"]
-		var note := ("+2 damage" if i==0 else "+5 armor") if price else "Max tier"
-		tx("Tier %d   ·   %s"%[tier,note] if tier else "Empty slot",x+46,501,16,MUTED,strong,184)
-		button(Rect2(x+240,454,247,54),"upgrade/"+slot,"Upgrade   ·   %d gold"%price if price else ("Max tier" if tier else "No item"),"",false,price>0 and g.gold>=price,"Not enough gold." if g.gold<price else "")
-	rule(287,533,1025,true)
-	tx("TALENTS",290,572,16,GOLD,small)
-	tx(("1 point available" if s.points==1 else "%d points available"%s.points) if s.points else "Gain a point at the next level" if s.level<=6 else "All talents learned",473,572,18,GOLD if s.points else MUTED,strong)
-	for i in Campaign.TALENTS.size():
-		var t:Dictionary = Campaign.TALENTS[i]
-		var x := 290+i%3*346
-		var y := 592+i/3*100
-		var r := Rect2(x,y,324,88)
-		var known:bool = t.key in s.traits
-		var can:bool = s.points>0 and not known
-		var over := hot(r,"learn/"+t.key,"Learned" if known else ("Spend 1 talent point" if can else "Requires 1 talent point"),can)
-		panel(r,Color("394334") if known or over else Color("252924"),Color("1e2522") if known else INK)
-		frame(r,GOLD if over or can else EDGE)
-		tx(t.name,x+14,y+27,19,MINT if known else PALE,strong)
-		if can or known: icon("star" if known else "plus",r.end.x-22,y+21,19)
-		para(t.desc,x+14,y+53,299,16,TEXT,body,1.14)
+	preload("res://character_sheet.gd").render(self)
 
 func _market():
 	var candidate := g.recruit_offer(g.location)
 	_box(Rect2(356,134,888,632))
-	tx("Trade in "+g.sites[g.location].name,395,200,35,PALE,title,390)
+	tx("Trade in "+Campaign.Strategy.here(g),395,200,35,PALE,title,390)
 	button(Rect2(802,166,182,47),"inventory/merchant","Equipment","armor")
 	coins(1018,199,g.gold)
 	rule(395,228,810,true)
@@ -256,7 +194,7 @@ func _fire():
 		for i in 2:
 			button(Rect2(440,633+69*i,720,56),"resolve/%d"%i,g.event.options[i])
 	else:
-		tx("CAMP NEAR "+g.sites[g.location].name.to_upper(),440,449,15,GOLD,small)
+		tx("CAMP NEAR "+Campaign.Strategy.here(g).to_upper(),440,449,15,GOLD,small)
 		tx("Rest until dawn",439,498,35,PALE,title)
 		var cost := "One day costs %d gold in wages and %d %s."%[g.wages(),g.roster.size(),"ration" if g.roster.size()==1 else "rations"]
 		para(cost,440,543,715,20,TEXT)
@@ -451,7 +389,7 @@ func _menu():
 	_box(Rect2(545,129,510,642))
 	draw_texture_rect(WOLF,Rect2(762,163,76,76),false)
 	tx("IRONBOUND",568,285,35,PALE,title,464,C)
-	tx("Day %d   ·   %s"%( [g.day,g.sites[g.location].name] ),567,324,19,GOLD,strong,466,C)
+	tx("Day %d   ·   %s"%( [g.day,Campaign.Strategy.here(g)] ),567,324,19,GOLD,strong,466,C)
 	for i in 6:
 		button(Rect2(596,354+i*60,408,47),["back","help","log","full","confirm","quit"][i],["Resume","How to play","Battle log" if ui.in_battle else "Chronicle","Toggle fullscreen","New campaign","Quit"][i],"",i==0)
 	tx("Your progress is saved automatically.",583,736,16,MUTED,body,434,C)
@@ -462,8 +400,8 @@ func _help():
 	rule(356,184,888,true)
 	var guide := [
 		["fame","Free the prisoners","Earn 60 renown to face the Jarl at Wolfscar. Your first victory at each site earns extra renown. Start with Bridge Watch in Stoneford."],
-		["move","On the road","Select a site to see its contract and travel costs. Each mercenary needs daily wages and one ration. At zero morale, the company disbands."],
-		["shop","Gear and talents","Press I to equip loot or trade. Click a portrait to train. Keep an oath for extra loot. Crown favor lowers equipment prices."],
+		["move","On the road","Switch provinces above the map. Visit posts to make up to three pacts. Each day costs wages and food. At zero morale, the company disbands."],
+		["shop","Gear and talents","Press I to equip loot. Click a portrait to choose a memory and train. Learn core talents to unlock disciplines. Hits in victories build weapon mastery."],
 		["hp","Scars last","Rest in camp to heal. Armor is repaired after battle. The first time a mercenary falls, a scar reduces their maximum health by 4. The next fall is fatal."],
 		["book","Chronicle and saves","Open the book for events and reputation. Every move is saved, even in battle. Press Esc for the menu, H for help, M for sound and F11 for fullscreen."]]
 	if g.status=="active" and g._wins[5]>0:

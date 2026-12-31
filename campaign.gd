@@ -24,16 +24,6 @@ const SITES := [
 	{"name":"Wolfscar", "type":"Fortress", "faction":CROWN, "desc":"From his old border keep, the Jarl demands a son from every farm in the valley."},
 ]
 
-# Travel days. The far routes cost an extra day's provisions and pay.
-const DISTANCES := [
-	[0,1,1,1,1,2],
-	[1,0,1,1,2,2],
-	[1,1,0,2,2,2],
-	[1,1,2,0,1,1],
-	[1,2,2,1,0,1],
-	[2,2,2,1,1,0],
-]
-
 # Each site has two alternating commissions. First victory in a new town
 # pays extra renown, so the shortest road to the fortress also involves travel.
 const JOBS := [
@@ -91,13 +81,19 @@ const TALENTS := [
 	{"key":"parry", "name":"Parry", "desc":"+5 defense."},
 ]
 
+const Strategy = preload("res://strategy.gd")
+var strategy: Dictionary = Strategy.fresh()
 var sites := SITES
 var day: int
 var gold: int
 var food: int
 var fame: int
 var morale: int
-var location: int
+# Last town supplies the travelling merchant and defines the recruit pool.
+var location: int:
+	set(value):
+		location = value
+		strategy.position = value
 var roster: Array
 var fallen: Array
 var journal: Array
@@ -136,6 +132,7 @@ func reset() -> void:
 	food = 28
 	fame = 0
 	morale = 72
+	strategy = Strategy.fresh()
 	location = 0
 	roster = []
 	fallen = []
@@ -169,6 +166,7 @@ func reset() -> void:
 
 func _soldier(face: int) -> Dictionary:
 	var soldier := _original_stats(face)
+	soldier.training = Armory.Progression.fresh(soldier.level)
 	Armory.outfit(soldier, morale, PEOPLE[face][8])
 	_banner_buff(soldier)
 	return soldier
@@ -224,7 +222,7 @@ func _member(id: int) -> Dictionary:
 
 
 func party() -> Array:
-	return roster.duplicate(true)
+	return Strategy.prepare(self, roster.duplicate(true))
 
 
 func _note(text: String) -> String:
@@ -284,7 +282,7 @@ func contract(i: int) -> Dictionary:
 	var reason := _blocked()
 	if finale and fame < REQUIRED_FAME:
 		reason = "Requires 60 renown"
-	elif reason.is_empty() and i != location:
+	elif reason.is_empty() and i != strategy.position:
 		reason = "Travel to %s" % sites[i].name
 	return {
 		"name":job[0], "desc":job[1], "kind":job[2], "difficulty":difficulty, "site":i,
@@ -327,7 +325,7 @@ func oaths(member: int = -1) -> Array:
 
 
 func take_oath(key: String, member: int = -1) -> bool:
-	if _sworn or status != "active" or not event.is_empty():
+	if strategy.position >= 6 or _sworn or status != "active" or not event.is_empty():
 		return false
 	if key == "champion" and member != -1 and _member(member).is_empty():
 		return false
@@ -396,6 +394,7 @@ func _day(healing: int, cheer: int) -> String:
 	gold = maxi(0, gold - pay)
 	food = maxi(0, food - roster.size())
 	day += 1
+	Strategy.daily(self)
 	if not hunger and healing > 0:
 		for s in roster:
 			s.hp = mini(s.max_hp, s.hp + healing)
@@ -408,24 +407,12 @@ func _day(healing: int, cheer: int) -> String:
 	return " %s (−%d morale)." % [problem, loss]
 
 
-func travel_days(i: int) -> int:
-	return DISTANCES[location][i] if i >= 0 and i < sites.size() else 0
+func travel_days(i: int, pace: int = 0) -> int:
+	return Strategy.route(self, i, pace).get("days", 0)
 
 
-func travel(i: int) -> String:
-	if not _blocked().is_empty():
-		return _blocked()
-	var days := travel_days(i)
-	if days == 0:
-		return "You are already here."
-	var warnings := ""
-	for d in days:
-		warnings += _day(4, 0)
-		if status != "active":
-			return "The company disbanded on the road." + warnings
-	location = i
-	_restock()
-	return _note("Reached %s after %d %s." % [sites[i].name, days, "day" if days == 1 else "days"] + warnings)
+func travel(i: int, pace: int = 0) -> String:
+	return Strategy.travel(self, i, pace)
 
 
 func rest_heal() -> int:
@@ -642,6 +629,7 @@ func talents(id: int) -> Array:
 	for talent in TALENTS:
 		if talent.key not in s.traits:
 			choices.append(talent)
+	choices.append_array(Armory.Progression.available(s))
 	return choices
 
 
@@ -668,20 +656,43 @@ func learn(id: int, key: String) -> String:
 	return "This talent is unavailable."
 
 
+func train(id: int, stat: String) -> String:
+	if not _blocked().is_empty():
+		return _blocked()
+	var s := _member(id)
+	if s.is_empty() or not Armory.Progression.train(s, stat):
+		return "No training available."
+	Armory.refresh(s, morale)
+	return _note("%s raised %s to %d." % [s.name, Armory.Progression.ATTRIBUTES[stat].name, s.training.ranks[stat]])
+
+
+func choose_origin(id: int, choice: int) -> String:
+	if not _blocked().is_empty():
+		return _blocked()
+	var s := _member(id)
+	if s.is_empty() or choice not in [0, 1] or s.training.origin != -1:
+		return "This memory is unavailable."
+	s.training.origin = choice
+	Armory.refresh(s, morale)
+	var story: Array = Armory.Progression.ORIGINS[s.portrait][choice + 1]
+	return _note("%s remembers · %s (%s)." % [s.name, story[0], story[2]])
+
+
 func _experience(s: Dictionary, amount: int) -> bool:
 	s.xp += amount
 	var old_level: int = s.level
-	while s.xp >= s.xp_next and s.level <= TALENTS.size():
+	while s.xp >= s.xp_next and s.level < Armory.Progression.MAX_LEVEL:
 		s.xp -= s.xp_next
 		s.xp_next += 25
 		s.level += 1
 		s.points += 1
+		s.training.points += 1
 		s.base.skill += 2
 		s.base.defense += 1
 		s.hp += 2
 		s.max_hp += 2
 		s.wage += 1
-	if s.level > TALENTS.size():
+	if s.level >= Armory.Progression.MAX_LEVEL:
 		s.xp = mini(s.xp, s.xp_next)
 	Armory.refresh(s, morale)
 	return s.level != old_level
@@ -900,6 +911,7 @@ func finish_battle(report: Dictionary) -> String:
 			oaths_broken += 1
 			_spirits(-pledge.penalty)
 			result += " Oath broken. −%d morale." % pledge.penalty
+	result += Strategy.settle(self, victory)
 	# Pay the original muster, before wounds or promotion affect the payroll.
 	result += _day(0, 0)
 	_restock()
@@ -932,6 +944,8 @@ func finish_battle(report: Dictionary) -> String:
 			s.max_hp -= 4
 			s.hp = 6
 			result += " %s gained a scar." % s.name
+		if victory and u.get("hits") is int:
+			Armory.Progression.practice(s, u.hits)
 		if victory and _experience(s, 45 + 5 * mission.difficulty + u.kills * 14):
 			promoted.append(s.name)
 		survivors.append(s)
@@ -955,7 +969,7 @@ func finish_battle(report: Dictionary) -> String:
 func _save_data() -> Dictionary:
 	return {
 		"version":SAVE_VERSION, "day":day, "gold":gold, "food":food, "fame":fame,
-		"morale":morale, "location":location, "roster":roster, "fallen":fallen,
+		"morale":morale, "location":location, "strategy":strategy, "roster":roster, "fallen":fallen,
 		"journal":journal, "battle":battle, "event":event, "status":status,
 		"reputation":reputation, "wins":_wins, "next_id":_next_id,
 		"chapter":_chapter, "seed":_seed, "banner":_banner, "stories":_stories,
@@ -977,6 +991,8 @@ func _valid_save(data: Dictionary, legacy: bool = false) -> bool:
 		if not data.has(key) or typeof(data[key]) != typeof(schema[key]):
 			return false
 	if data.location < 0 or data.location >= sites.size() or data.wins.size() != sites.size():
+		return false
+	if not Strategy.valid(data.strategy, data.location, data.day, not data.battle.is_empty() or data.sworn):
 		return false
 	for victories in data.wins:
 		if not victories is int or victories < 0:
@@ -1015,6 +1031,11 @@ func _valid_save(data: Dictionary, legacy: bool = false) -> bool:
 		if s.hp < 0 or s.hp > s.max_hp or (s.hp == 0) != (s in data.fallen) or s.xp_next <= 0:
 			return false
 		if legacy and (s.armor_level not in [1,2,3] or s.weapon_level not in [1,2,3]):
+			return false
+		# Older saves have no training record. Preserve every earned level.
+		if not s.has("training") and s.level >= 1 and s.level <= Armory.Progression.MAX_LEVEL:
+			s.training = Armory.Progression.fresh(s.level)
+		if not s.has("training") or not Armory.Progression.validate(s, TALENTS):
 			return false
 		ids[s.id] = s.hp > 0
 	if data.oath not in ["none","mercy","swift","champion"]:
@@ -1108,6 +1129,8 @@ func load_game(path: String = SAVE_PATH) -> bool:
 		return false
 	var data = file.get_var(false)
 	file.close()
+	if data is Dictionary and not data.has("strategy") and data.get("location") is int:
+		data.strategy = Strategy.fresh(data.location)
 	if data is Dictionary and not data.has("oath"):
 		data.merge({"oath":"none", "oath_member":-1, "sworn":false, "oaths_kept":0, "oaths_broken":0})
 	if data is Dictionary and data.get("version") == 1 and not _migrate_v1(data):
@@ -1120,6 +1143,7 @@ func load_game(path: String = SAVE_PATH) -> bool:
 	fame = data.fame
 	morale = data.morale
 	location = data.location
+	strategy = data.strategy
 	roster = data.roster
 	fallen = data.fallen
 	journal = data.journal

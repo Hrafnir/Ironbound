@@ -5,7 +5,12 @@ extends RefCounted
 const Fit = preload("res://fitted.gd")
 const FACES := preload("res://art/heads.png")
 const SLEEVES := preload("res://art/sleeves.png")
-const CAPS := preload("res://art/caps.png")
+const Weapons = preload("res://weapon_art.gd")
+const WORN := [
+	preload("res://art/hidecap.png"), preload("res://art/briar.png"),
+	preload("res://art/seal.png"), preload("res://art/coif.png"),
+	preload("res://art/nasal.png"), preload("res://art/river.png"),
+	preload("res://art/kettle.png"), preload("res://art/storm.png")]
 const HOSE := preload("res://art/hose.png")
 const FITTINGS := preload("res://art/straps.png")
 const ENDS := preload("res://art/extremities.png")
@@ -193,37 +198,18 @@ func _torso():
 func _head():
 	var helmet:Dictionary = gear.get("head",{})
 	if helmet.get("icon",0)==14:
-		_item("head",Vector2(545,164),Vector2(268,294),0.015)
+		# The mail skirt seats below the collar.
+		_item("head",Vector2(538,158),Vector2(272,308),0.015)
 		return
-	var span := Vector2(265,261) if hero==2 else Vector2(243,244)
-	var at := Vector2(539,166 if slim else 161)
-	var face := Fit.cell(FACES,hero,2,0.015,0.022)
-	if not helmet:
-		_part(FACES,face,at,span,0.02)
-		return
-	var i := OPEN.find(helmet.base_id)
-	var steel := i in [6,7]
-	var crown := Fit.FIELD if steel else CAPS
-	var cap := Fit.source(crown,8 if i==7 else 9) if steel else Fit.cell(CAPS,i,2,0.015,0.022)
-	var size := Vector2(293,253) if steel else Vector2(260,211)
-	var fit := at+Vector2(-9 if i==7 else 0,-54 if steel else -65)
-	if hero==2:
-		size.x *= 1.08
-		fit.y -= 9
-	var cut := 0.487 if steel else 0.54
-	var cheek := 0.57 if steel else 0.80
-	# Hide just the far cheek piece behind the face.
-	var far := Rect2(cap.position+cap.size*Vector2(cheek,cut),cap.size*Vector2(1-cheek,1-cut))
-	_part(crown,far,fit+size*Vector2(cheek,cut)*0.5,size*Vector2(1-cheek,1-cut),0,false,Color("69594f"),false)
-	face.position.y+=face.size.y*0.15
-	face.size.y*=0.85
-	at.y+=span.y*0.075
-	span.y*=0.85
-	_part(FACES,face,at,span,0.02)
-	var front := Rect2(cap.position,cap.size*Vector2(1,cut))
-	_part(crown,front,fit-Vector2(0,size.y*(1-cut)*0.5),size*Vector2(1,cut))
-	var near := Rect2(cap.position+Vector2(0,cap.size.y*cut),cap.size*Vector2(cheek,1-cut))
-	_part(crown,near,fit+size*Vector2(cheek-1,cut)*0.5,size*Vector2(cheek,1-cut),0,false,Color.WHITE,false)
+	var i := OPEN.find(helmet.get("base_id",-1))
+	var sheet:Texture2D = FACES if i<0 else WORN[i]
+	# Give the helmet extra space above the brow and keep the base of
+	# the neck anchored to the collar across changes of headwear.
+	var h := 242.0 if i<0 else (258.0 if i<4 or i==6 else 270.0)
+	if hero==2: h += 15.0
+	var at := Vector2(539,(288 if slim else 282)-h*0.5)
+	var face := Fit.cell(sheet,hero,2,0.007,0.009)
+	_part(sheet,face,at,Vector2(h*0.988,h),0.02)
 
 func _arm(side:int):
 	var far := side>0
@@ -234,9 +220,9 @@ func _arm(side:int):
 	var grip := Vector2(508+side*(256 if far else 234)*width,758)
 	if not far:
 		match weapon:
-			"axe": grip += Vector2(-41,-123)
-			"spear": grip += Vector2(-72,-107)
-			"bow": grip += Vector2(-52,-79)
+			"axe": grip += Vector2(-53,-74)
+			"spear": grip += Vector2(-87,-27)
+			"bow": grip += Vector2(-87,-35)
 			"sword": grip += Vector2(-4,-24)
 		elbow.x -= 32 if weapon=="sword" else 23
 	elif shield: grip += Vector2(64,-134)
@@ -286,80 +272,20 @@ func _arm(side:int):
 		_part(Fit.CLOTH,Fit.source(Fit.CLOTH,13).grow_individual(-42,0,-42,0),grip-v*13,Vector2(111*w,139),angle,far,light*Color("e6c6b0"))
 	if not far and gear.has("ring"):
 		_item("ring",grip+Vector2(-9,20),Vector2(30,24),angle+0.1,false,Color(1.17,1.12,1.1))
+
 func _weapon():
 	var w:Dictionary = gear.get("main",{})
 	if not w:
 		# The spare knife is painted next to the relics.
 		_part(host.GEAR_PAGES[8],Rect2(516,776,242,239),hand+Vector2(-49,86),Vector2(247,247),-0.32)
 		return
-	# Work in weapon space, with the length axis vertical and the origin
-	# at the palm. A sword hangs point down, a polearm stays upright.
-	var span := 621.0
-	var grip := Vector2(0.203,0.795)
-	var across := 0.64
-	var angle := PI+0.323
-	var align := -PI/4
-	match w.weapon:
-		"sword":
-			if w.base_id in [0,1,51,53] and w.trophy_id<0:
-				across = 0.86
-				grip = Vector2(0.194,0.84)
-				span = 624
-			if w.trophy_id==0:
-				grip = Vector2(0.81,0.19)
-				align += PI
-		"axe":
-			grip = Vector2(0.276,0.649)
-			span = 594
-			angle = -0.229
-			align = -0.57
-			across = 0.79
-			if w.base_id in [3,59] and w.trophy_id<0:
-				grip = Vector2(0.265,0.654)
-				align = -0.67 if w.base_id==3 else -0.61
-				span = 600
-		"spear":
-			span = 692
-			grip = Vector2(0.31,0.687)
-			if w.base_id==4:
-				grip.x = 0.345
-				align = -0.755
-			angle = 0.115
-			across = 0.63
-		"bow":
-			span = 787
-			grip = Vector2(0.336,0.505) if w.base_id==6 else Vector2(0.369,0.49)
-			if w.base_id>=66:
-				grip = Vector2(0.404,0.457)
-				if w.base_id in [68,69,70]: grip = Vector2(0.394,0.424)
-			if w.base_id==7 and w.trophy_id<0:
-				grip = Vector2(0.399,0.495)
-				span = 886
-			if w.base_id==71: grip = Vector2(0.434,0.481)
-			if w.trophy_id==4: grip = Vector2(0.417,0.414)
-			angle = -0.052
-			across = 0.94
-	# The catalogue shows only the head and forward length of polearms.
-	# Continue the socketed shaft past the palm down to the iron shoe.
-	if w.weapon=="spear":
-		_shaft(angle-LEAN[hero])
-	var tr := Transform2D(angle-LEAN[hero],Vector2(across,1),0,hand).rotated_local(align)
-	host.draw_set_transform_matrix(pose*tr)
-	var dest := Rect2(-grip*span,Vector2.ONE*span)
-	host.gear_art(w,Rect2(dest.position+Vector2(-4,5),dest.size),Color(0.045,0.025,0.01,0.44*tone.a))
-	host.gear_art(w,dest,tone)
-
-func _shaft(angle:float):
-	host.draw_set_transform_matrix(pose*Transform2D(angle,hand))
-	var length := 1498.0-hand.y
-	var layers := [
-		[-11,22,"291d19"],[-9,17,"51301c"],[-7,12,"7a4f2b"],[-6,4,"ad7c4f"],
-		[2,2,"634126"]]
-	for band in layers:
-		host.draw_rect(Rect2(band[0],170,band[1],length-170),Color(band[2])*tone)
-	for y in [178,length-49]:
-		host.draw_rect(Rect2(-12,y,24,48),Color("332924")*tone)
-		host.draw_rect(Rect2(-8,y,14,47),Color("766962")*tone)
-		host.draw_rect(Rect2(-6,y,4,47),Color("b3ada0")*tone)
-		for n in 3:
-			host.draw_rect(Rect2(-13,y+n*19,26,5),Color("433931")*tone)
+	var id:int = w.base_id if w.trophy_id<0 else 200+w.trophy_id
+	var part:Dictionary = Weapons.pieces[id]
+	var angle:float = part.angle-LEAN[hero]
+	var grip:Vector2 = part.anchor
+	# Keep the string outside the bracer, with the leather wrap in the palm.
+	var flip := weapon=="bow"
+	if flip: grip.x = 1.0-grip.x
+	var offset:Vector2 = (Vector2(0.5,0.5)-grip)*part.size
+	var center := hand+offset.rotated(angle)
+	_part(part.texture,part.src,center,part.size,angle,flip,Color("f1eee7"))

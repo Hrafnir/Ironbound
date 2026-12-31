@@ -1,0 +1,17 @@
+Ironbound font credits
+
+The static TrueType fonts below are unmodified Adobe releases. Each family
+ships with its original SIL Open Font License 1.1 and copyright notice.
+
+Source Sans 3, version 3.052
+Adobe, 2010–2024
+https://github.com/adobe-fonts/source-sans/tree/release/TTF
+SourceSans3-Regular.ttf
+SourceSans3-Bold.ttf
+SourceSans3-OFL.txt is a copy of https://github.com/adobe-fonts/source-sans/blob/release/LICENSE.md
+
+Source Serif 4, version 4.005
+Adobe, 2014–2023
+https://github.com/adobe-fonts/source-serif/tree/release/TTF
+SourceSerif4-Bold.ttf
+SourceSerif4-OFL.txt is a copy of https://github.com/adobe-fonts/source-serif/blob/release/LICENSE.md

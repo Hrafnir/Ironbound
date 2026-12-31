@@ -190,11 +190,15 @@ const GEAR_PAGES := [
 	preload("res://art/gear_168.png"), preload("res://art/gear_192.png")
 ]
 
+const Weapons = preload("res://weapon_art.gd")
 const Fitted = preload("res://fitted.gd")
 
 func gear_art(item:Dictionary, r:Rect2, mod:=Color.WHITE):
 	var idx:int = item.get("base_id",item.icon)
 	if item.get("trophy_id",-1)>=0: idx = item.trophy_id+200
+	if idx in Weapons.pieces:
+		Weapons.icon(self,idx,r,mod)
+		return
 	var piece := Fitted.region(idx)
 	if piece:
 		draw_texture_rect_region(piece[0],r,piece[1],mod)

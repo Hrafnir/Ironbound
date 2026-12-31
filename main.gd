@@ -34,6 +34,7 @@ var pledge := 0
 var champion := -1
 var replace_slot := false
 var hero := 0
+var rpg_tab := 0
 var inspected: Dictionary = {}
 var trying := false
 var inspect_parent := ""
@@ -53,9 +54,12 @@ var _ignore_frame := -1
 var quitting := false
 
 func _font(serif:bool,weight:int,spacing:=0) -> Font:
-	var base := SystemFont.new()
-	base.font_names = PackedStringArray(["Georgia","Palatino","DejaVu Serif"] if serif else ["Avenir Next","Segoe UI","DejaVu Sans"])
-	base.font_weight = weight
+	# WebAssembly has no access to the player's installed system fonts.
+	var base:Font = preload("res://fonts/SourceSans3-Regular.ttf")
+	if serif:
+		base = preload("res://fonts/SourceSerif4-Bold.ttf")
+	elif weight >= 600:
+		base = preload("res://fonts/SourceSans3-Bold.ttf")
 	if spacing == 0: return base
 	var variant := FontVariation.new()
 	variant.base_font = base
@@ -99,7 +103,7 @@ func _ready():
 				in_battle = true
 			else:
 				modal = "corrupt"
-	place = game.location
+	place = game.strategy.position
 	_sync()
 	if not modal: _pending()
 
@@ -210,7 +214,7 @@ func _input(event):
 		if event.button_index==MOUSE_BUTTON_RIGHT:
 			if modal: _back()
 			elif in_battle: order="attack"
-			else: place = game.location
+			else: place = game.strategy.position
 		if event.button_index==MOUSE_BUTTON_LEFT:
 			var a := _area(mouse)
 			if a.get("enabled",false): command(a.key)
@@ -387,9 +391,37 @@ func command(key:String):
 			open("")
 			_pending()
 			return
-		"site":
-			place = choice
+		"province":
+			if in_battle or modal or choice not in [0,1,2]: return
+			place = atlas.default_site(choice)
+			atlas.pace = 0
 			return
+		"pace":
+			if choice in [0,1,2]: atlas.pace = choice
+			return
+		"post":
+			if in_battle or modal: return
+			say(Campaign.Strategy.act(game, place, choice))
+		"site":
+			if choice < 0 or choice >= 16: return
+			place = choice
+			atlas.pace = 0
+			return
+		"rpg":
+			if modal != "hero" or parts.size() != 3 or hero < 0 or hero >= game.roster.size():
+				return
+			var member_id: int = game.roster[hero].id
+			match parts[1]:
+				"tab":
+					rpg_tab = clampi(int(parts[2]), 0, 3)
+					return
+				"train":
+					say(game.train(member_id, parts[2]))
+				"origin":
+					if parts[2] not in ["0","1"]: return
+					say(game.choose_origin(member_id, int(parts[2])))
+				_: return
+			mixer.fx("level")
 		"hero":
 			hero = choice
 			open("hero")
@@ -436,17 +468,21 @@ func command(key:String):
 			hero = 0
 			browse_spoils = false
 			place = 0
+			atlas.pace = 0
 			busy = 0
 			in_battle = false
 			travel_left = 0
 			transition = 0.38
 			open("")
 		"travel":
-			if place==game.location: return
-			travel_from=game.location
-			say(game.travel(place))
-			travel_left=1.0
-			mixer.fx("travel")
+			if place==game.strategy.position or in_battle or modal: return
+			travel_from = game.strategy.position
+			atlas.last_path = Campaign.Strategy.route(game,place,atlas.pace).get("path",[])
+			say(game.travel(place,atlas.pace))
+			if game.strategy.position == place:
+				atlas.pace = 0
+				travel_left = 1.0
+				mixer.fx("travel")
 		"rest":
 			say(game.rest())
 			transition = 0.38
@@ -468,7 +504,7 @@ func command(key:String):
 			say(game.resolve(choice))
 			open("")
 		"start":
-			if not game.contract(place).available or in_battle: return
+			if place>=6 or not game.contract(place).available or in_battle: return
 			pledge = 0
 			champion = -1
 			if game.contract(game.location).kind=="final":
@@ -488,6 +524,7 @@ func command(key:String):
 				order = "attack" if order=="swap" else "swap"
 			return
 		"sign":
+			if place>=6: return
 			var job := game.contract(place)
 			if not job.available or in_battle: return
 			fight.start(game.party(),job)

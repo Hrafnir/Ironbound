@@ -19,6 +19,7 @@ static func render(h):
 	h.grad(banner,Color.TRANSPARENT,Color("0c1215a0"))
 	h.tx("QUESTS    /    ACT "+ACT[q.act]+"    ·    "+Winter.ACTS[q.act].to_upper(),237,125,16,h.GOLD,h.small,640,h.L,true)
 	h.tx("The Winter Tithe",235,185,49,h.PALE,h.title,680,h.L,true)
+	h.button(Rect2(1103,80,220,40),"writs","War contracts   %d"%h.g.war.writs.open.size(),"quill",false,true,"Respond to the war  [K]",17)
 	h.button(Rect2(1340,80,40,40),"back","","close",false,true,"Close  [Esc]")
 	if p.step==1 or p.step>1 and p.ash!=-1:
 		h.button(Rect2(1160,187,209,46),"quest_history","Current quest" if h.ui.show_history else "Story so far","book",false,true,"Review the trail and your decisions.",18)

@@ -87,6 +87,9 @@ const War = preload("res://war.gd")
 const March = preload("res://march.gd")
 const Encounters = preload("res://encounters.gd")
 const Geo = preload("res://geography.gd")
+const Contracts = preload("res://war_contracts.gd")
+var signed_writs:Array
+var writ_news:Array
 var war: Dictionary = {}
 var march: Dictionary = {}
 var contacts: Dictionary = {}
@@ -143,6 +146,8 @@ func reset() -> void:
 	fame = 0
 	morale = 72
 	plot = Winter.fresh()
+	signed_writs = []
+	writ_news = []
 	strategy = Strategy.fresh()
 	location = 0
 	roster = []
@@ -278,6 +283,35 @@ func _blocked() -> String:
 	if not event.is_empty():
 		return "Make your choice first."
 	return ""
+
+
+func open_writs() -> Array:
+	return Contracts.offers(self)
+
+
+func sign_writ(id:int) -> String:
+	return Contracts.sign(self,id)
+
+
+func drop_writ(id:int) -> String:
+	return Contracts.drop(self,id)
+
+
+func deliver_writ(id:int) -> String:
+	return Contracts.deliver(self,id)
+
+
+func writ_order(id:int) -> Dictionary:
+	return Contracts.order(self,id)
+
+
+func _war_hour() -> void:
+	if signed_writs.is_empty():
+		War.tick(war)
+	else:
+		var before := Contracts.signed(self)
+		War.tick(war)
+		Contracts.reconcile(self,before)
 
 
 func current_job() -> Dictionary:
@@ -441,7 +475,7 @@ func _end_check() -> void:
 func _day(healing: int, cheer: int, advance_world := true) -> String:
 	# Rest and battles spend a full day. Hourly travel already advanced the war.
 	if advance_world:
-		for i in 24: War.tick(war)
+		for i in 24: _war_hour()
 	var pay := wages()
 	var hunger := food < roster.size()
 	var debt := gold < pay
@@ -948,7 +982,7 @@ func _field_hours() -> String:
 	# again. No travel healing when fighting through midnight.
 	var warning := ""
 	for hour in Field.HOURS:
-		War.tick(war)
+		_war_hour()
 		if war.hour%24 == 0:
 			var cargo:bool = strategy.freight>=0
 			food += March._discount(roster.size(),march.forced)
@@ -963,6 +997,8 @@ func finish_battle(report: Dictionary) -> String:
 	if status != "active" or not event.is_empty() or not _valid_report(report):
 		return "Invalid battle report."
 	var field:bool = battle.get("kind")=="field"
+	if report.has("field_seed") and (not field or report.field_seed!=battle.operation.seed):
+		return "This battle is no longer active."
 	if field and not Field.valid(war,march,_seed,battle.get("operation")):
 		return "This battle is no longer active."
 	var frontier:bool = not field and march.site>=6
@@ -1011,9 +1047,11 @@ func finish_battle(report: Dictionary) -> String:
 			result += " Oath broken. −%d morale." % pledge.penalty
 	Encounters.settle(self)
 	if field:
-		result += " " + Field.settle(self,mission,report)
+		result += " " + Contracts.settle(self,mission,report)
 	elif victory:
+		var accepted := Contracts.signed(self)
 		War.support(war, mission.site, war.owners[mission.site], 9)
+		Contracts.reconcile(self,accepted)
 		if mission.kind == "final": war.freed = true
 		if mission.site==0 and plot.step==0:
 			food+=14
@@ -1082,6 +1120,7 @@ func finish_battle(report: Dictionary) -> String:
 
 func _save_data() -> Dictionary:
 	return {
+		"signed_writs":signed_writs, "writ_news":writ_news,
 		"march":march, "war":war, "contacts":contacts, "plot":plot,
 		"version":SAVE_VERSION, "day":day, "gold":gold, "food":food, "fame":fame,
 		"morale":morale, "location":location, "strategy":strategy, "roster":roster, "fallen":fallen,
@@ -1118,6 +1157,7 @@ func _valid_save(data: Dictionary, legacy: bool = false) -> bool:
 		return false
 	if not War.valid(data.war) or not March.valid(data.march) or not Encounters.valid(data.contacts):
 		return false
+	if not Contracts.valid(data): return false
 	if data.march.forced > data.war.hour % 24 or data.war.hour / 24 != data.day - 1:
 		return false
 	if data.march.site >= 0 and data.march.site != data.strategy.position:
@@ -1289,6 +1329,11 @@ func load_game(path: String = SAVE_PATH) -> bool:
 		if not data.get("strategy") is Dictionary or not Strategy.expand_legacy(data.strategy): return false
 		if not data.get("war") is Dictionary or not War.expand_legacy(data.war): return false
 		data.plot = Winter.migrate(data)
+	if data is Dictionary and data.get("war") is Dictionary and not data.war.has("writs"):
+		if not War.Writs.ensure(data.war): return false
+	if data is Dictionary and not data.has("signed_writs") and not data.has("writ_news"):
+		data.signed_writs = []
+		data.writ_news = []
 	if data is Dictionary and not data.has("oath"):
 		data.merge({"oath":"none", "oath_member":-1, "sworn":false, "oaths_kept":0, "oaths_broken":0})
 	if data is Dictionary and data.get("version") == 1 and not _migrate_v1(data):
@@ -1296,6 +1341,8 @@ func load_game(path: String = SAVE_PATH) -> bool:
 	if not data is Dictionary or not _valid_save(data):
 		return false
 	plot = data.plot
+	signed_writs = data.signed_writs
+	writ_news = data.writ_news
 	day = data.day
 	gold = data.gold
 	food = data.food

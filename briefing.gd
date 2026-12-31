@@ -13,6 +13,8 @@ static func render(h):
 	var options:Array = ui.field_options
 	var pick:int = ui.field_side
 	var op:Dictionary = options[maxi(0,pick)]
+	var job:Dictionary = h.g.Contracts.for_battle(h.g,op) if pick>=0 else {}
+	var signed_job:bool = job and job.accepted
 	var single:bool = options.size()==1
 	var siege:bool = op.mode=="siege"
 	var row := 3 if siege else 2
@@ -62,14 +64,21 @@ static func render(h):
 			elif op.enemy_kind=="army": consequence = "Victory routs the army and leaves its faction short of troops."
 			if h.g.contacts.support==op.enemy_name: consequence = "You forfeit their hired support by attacking them."
 		h.tx(consequence,277,595,20,h.TEXT,h.body,1046)
-		var prize := "%d gold"%[op.reward+(25 if 11 in h.g.strategy.pacts else 0)]
-		if op.fame: prize += "   ·   %d renown"%op.fame
+		var prize := "%d gold"%[op.reward+(25 if 11 in h.g.strategy.pacts else 0)+(job.gold if signed_job else 0)]
+		var fame:int = op.fame+(job.fame if signed_job else 0)
+		if fame: prize += "   ·   %d renown"%fame
 		if op.rations: prize += "   ·   %d rations"%op.rations
 		h.tx("VICTORY",277,638,14,h.GOLD,h.small)
 		h.tx(prize+"   ·   Gear",277,669,20,h.MINT,h.strong,450)
 		h.line(746,621,746,677,h.EDGE)
 		h.tx("STANDING & MORALE",772,638,14,h.GOLD,h.small)
 		h.tx(Field.field_standing(h.g,op),772,669,20,h.TEXT,h.strong,551)
+	if job:
+		var bonus := "+%d gold  ·  +%d renown"%[job.gold,job.fame]
+		if signed_job:
+			h.tx("Signed   ·   "+bonus+" included",486,524,17,h.MINT,h.strong,535,h.C)
+		else:
+			h.button(Rect2(507,498,478,39),"writ_brief/%d"%job.id,"Accept contract   ·   "+bonus,"quill",false,true,job.reason,17)
 	h.rule(277,695,1046)
 	var note := "Fighting stops your march. Wages and rations are due at midnight."
 	if ui.field_time>0:
@@ -80,6 +89,8 @@ static func render(h):
 		elif siege: note = "March at full speed. The siege may end before you reach the walls."
 	elif ui.field_time<0: note = "No route to this encounter is available."
 	elif pick>=0 and not single: note = "Allies act after your turn. Look for gold rings beneath their feet."
+	var track:bool = signed_job and job.kind=="hunt" and op.mode=="clash" and ui.field_time>=War.party(h.g.war,op.target).fight
+	if track: note = "You will miss this clash. Track the band in case it survives."
 	h.tx(note,277,725,18,h.MUTED,h.strong,1046)
 	h.button(Rect2(277,747,274,58),"back","Back to map","",false,true,"Leave without committing.",21)
 	var go:bool = ui.field_time!=0
@@ -87,6 +98,9 @@ static func render(h):
 	var label := "Intercept party" if single else ("March to siege" if siege else "March to battle")
 	if not go:
 		label = "Fight battle" if single else ("Choose a side above" if pick<0 else "Fight for "+op.ally_name)
+	if track:
+		h.button(Rect2(639,747,684,58),"track_band","Track "+op.enemy_name,"move",true,true,"Follow the band at normal pace.",22)
+		return
 	h.button(Rect2(639,747,684,58),"approach" if go else "deploy",label,"move" if go else "battle",true,enabled,"",22)
 
 static func _side(h,side:int,op:Dictionary,single:bool):

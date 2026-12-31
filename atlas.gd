@@ -14,7 +14,7 @@ var names := []
 
 func _draw():
 	begin()
-	occupied.assign([Rect2(16,87,514,61),Rect2(704,87,479,61),Rect2(13,679,1164,55)])
+	occupied.assign([Rect2(16,87,1167,61),Rect2(13,679,1164,55)])
 	names.clear()
 	var shape := Rect2(world(MAP.position),MAP.size/zoom)
 	_terrain(MAP,shape)
@@ -117,7 +117,7 @@ func _town(i:int):
 	var r := Rect2(roundf(p.x-width/2),roundf(p.y+size*0.06),width,font_size+14)
 	if r.position.y>646 and p.y<=MAP.end.y+10:
 		r.position.y = minf(668-r.size.y,roundf(p.y-size*0.38-r.size.y-4))
-	elif r.position.y<145 and p.y>=MAP.position.y and (p.x<530 or p.x>828):
+	elif r.position.y<145 and p.y>=MAP.position.y :
 		r.position.y = 149
 	if r.position.x<0 and p.x>0: r.position.x = 3
 	if r.end.x>MAP.end.x and p.x<MAP.end.x: r.position.x = MAP.end.x-r.size.x-3
@@ -126,7 +126,8 @@ func _town(i:int):
 	if siege: hovertext += "  ·  Siege %d%%"%siege.progress
 	var key := "site/%d"%i
 	hot(dst.intersection(MAP),key,hovertext)
-	if zoom<0.32 and not active and not quest and not siege and ui.hover!=key:
+	var marked:bool = g.war.writs.open.any(func(j): return j.kind=="supply" and j.site==i and j.id in g.signed_writs)
+	if zoom<0.32 and not active and not quest and not siege and not marked and ui.hover!=key:
 		lozenge(p.x,p.y+1,7,INK)
 		lozenge(p.x,p.y+1,5,LIGHT[owner])
 		occupied.append(dst)
@@ -161,6 +162,10 @@ func _label(item:Array):
 		draw_circle(stamp.get_center(),15,Color("782719"))
 		draw_arc(stamp.get_center(),15,0,TAU,32,PALE if highlight else GOLD,1.7,true)
 		icon("battle",stamp.get_center().x,y,23)
+	for job in g.war.writs.open:
+		if job.kind!="hunt" and job.site==i:
+			_seal(Vector2(r.position.x-11,y),job)
+			break
 	if big:
 		for xx in [r.position.x,r.end.x]: lozenge(xx,y,3,GOLD)
 
@@ -237,6 +242,9 @@ func _traveler(p:Dictionary):
 		var mark := Rect2(at-Vector2(10,10),Vector2(20,20))
 		occupied.append(mark)
 		var hovered := hot(mark.intersection(MAP),"party/%d"%p.id,"%s  ·  %s  ·  %d strength"%[p.name,KINDS[p.kind],p.strength])
+		for job in g.war.writs.open:
+			if job.kind=="hunt" and job.target==p.id and job.id in g.signed_writs:
+				draw_arc(at,12,0,TAU,32,MINT,2.0,true)
 		if hovered or selected==p.id:
 			draw_line(point,at,PALE,1.3,true)
 			draw_circle(at,10,GOLD)
@@ -271,10 +279,29 @@ func _traveler(p:Dictionary):
 		icon({4:"armor",5:"skull",6:"coin"}.get(idx,"sword"),at.x-8,at.y+3,13)
 		tx(p.strength,at.x-1,at.y+8,14,PALE,strong,17,C)
 	hot(r.intersection(MAP),key,tip)
+	if p.kind=="bandit":
+		for job in g.war.writs.open:
+			if job.kind=="hunt" and job.target==p.id:
+				var pin := Vector2(r.end.x+10,r.position.y-4)
+				_seal(pin,job)
+				occupied.append(Rect2(pin-Vector2(13,13),Vector2(26,26)))
+				break
 	if over or selected==p.id:
 		frame(r.grow(3),GOLD)
 		var mark := PackedVector2Array([at+Vector2(-6,17),at+Vector2(0,24),at+Vector2(6,17)])
 		draw_colored_polygon(mark,PALE)
+
+# The pin follows a specific party after it leaves a merchant road.
+func _seal(at:Vector2, job:Dictionary):
+	if not MAP.grow(-14).has_point(at): return
+	var accepted:bool = job.id in g.signed_writs
+	var tip := Campaign.Contracts.title(g.war,job)+"   ·   "+("Signed" if accepted else "View contract")
+	var over := hot(Rect2(at-Vector2(13,13),Vector2(26,26)),"writ_at/%d"%job.id,tip)
+	var rim := PALE if over else (MINT if accepted else GOLD)
+	draw_circle(at,14,INK)
+	draw_circle(at,12,Color("235247") if accepted else Color("4b321f"))
+	draw_arc(at,12,0,TAU,30,rim,1.6,true)
+	icon("quill",at.x,at.y,17)
 
 func _controls():
 	var a := Rect2(20,94,324,46)
@@ -287,6 +314,9 @@ func _controls():
 	for i in 3:
 		button(Rect2(198+47*i,98,44,38),"map_speed/%d"%i,["1×","2×","4×"][i],"",rate==i and running,true,"Run the clock at this speed",16)
 	button(Rect2(356,94,164,44),"quests","Quests  [J]","book",false,true,"The Winter Tithe and side quests",18)
+	var count:int = g.war.writs.open.size()
+	var posted:bool = count>0 and g.war.hour-g.war.writs.open[-1].created<2
+	button(Rect2(529,94,175,44),"writs","Contracts   %d"%count,"quill",posted,true,"War contracts   [K]   ·   %d signed"%g.signed_writs.size(),18)
 	var battles := Field.active(g.war,g.march.pos)
 	var within:bool = not battles.is_empty() and battles[0].distance<=Field.BATTLE_REACH
 	button(Rect2(713,94,152,44),"fronts","Battles  %d"%battles.size(),"battle",within,true,"Find live battles and sieges. Choose a side to fight for.",18)
@@ -304,12 +334,21 @@ func _controls():
 		var id:int = Strategy.POSTS[g.strategy.freight-6].delivery
 		var over := hot(Rect2(302,686,649,40),"site/%d"%id,"Select the delivery town.")
 		tx("Cargo   ·   "+cargo,315,713,17,PALE if over else GOLD,strong,631)
+	elif g.signed_writs and not ledger:
+		var job := War.Writs.find(g.war,g.signed_writs[-1])
+		if job:
+			var over := hot(Rect2(302,686,649,40),"writ_at/%d"%job.id,"Review signed orders and deadlines  [K]")
+			var left := "%d h left"%(job.expires-g.war.hour) if job.expires else "Siege %d%%"%g.war.sieges[job.site].progress
+			if job.kind=="supply" and job.site==g.march.site: left="Hand over provisions"
+			icon("quill",324,706,22)
+			tx("Signed   ·   "+Campaign.Contracts.title(g.war,job)+"   ·   "+left,346,713,17,PALE if over else MINT,strong,600)
 	elif ledger:
 		var list := PackedStringArray()
 		for i in g.strategy.pacts: list.append(War.NAMES[i])
 		if g.strategy.drill>=0: list.append(Strategy.POSTS[g.strategy.drill-6].benefit)
 		if g.contacts.support: list.append(g.contacts.support)
 		if cargo: list.append(cargo)
+		if g.signed_writs: list.append("%d war contracts"%g.signed_writs.size())
 		tx("   ·   ".join(list) if list else "Visit a frontier post to secure a pact or prepare for battle.",313,713,17,MINT,strong,635)
 	else:
 		var over := hot(Rect2(302,686,649,40),"war","Read the latest dispatches.")
@@ -450,6 +489,8 @@ func _sidebar(plan:Dictionary,watched:Dictionary):
 				tx(["Space","Right click","F","G"][n],1220,509+n*34,18,PALE,strong)
 				tx(["Run or pause the clock","Halt the company","Follow the company","Open the war room"][n],1320,509+n*34,18,TEXT,body)
 			_paces(628)
+	if not caught:
+		_local_orders(i,watched)
 	rule(1220,686,350)
 	tx("AT "+Strategy.here(g).to_upper() if g.march.site>=0 else "OPEN COUNTRY",1220,713,14,GOLD,small,350)
 	button(Rect2(1220,725,169,52),"supplies","Trade","shop",false,not caught,"Buy rations or hire a mercenary.")
@@ -459,6 +500,18 @@ func _sidebar(plan:Dictionary,watched:Dictionary):
 	icon("book",1231,830,23)
 	tx("THE WINTER TITHE   ·   %d / 9"%g.plot.step,1254,836,14,PALE if goal_over else GOLD,small)
 	tx(g.goal(),1220,868,18,PALE if goal_over else TEXT,strong,350)
+
+func _local_orders(site:int,watch:Dictionary):
+	var count := 0
+	for job in g.war.writs.open:
+		var matches:bool = job.target==watch.id if watch else (job.site==site and job.kind!="hunt")
+		if not matches: continue
+		var signed_job:bool = job.id in g.signed_writs
+		var label:String = {"siege":"Siege relief","hunt":"Bounty","supply":"Provisions"}[job.kind]
+		var tip:String = Campaign.Contracts.title(g.war,job)+"  ·  "+job.reason
+		if signed_job: label = "Signed · "+label
+		button(Rect2(1209+187*count,95,180,40),"writ_at/%d"%job.id,label,"quill",false,true,tip,16)
+		count+=1
 
 func _caption(label:String,name_text:String):
 	icon("pin",1229,195,21)
@@ -484,7 +537,8 @@ func _contract(i:int,here:bool):
 		tx(job.name,1220,413,26,PALE,title,350)
 		if not here: return
 		para(job.desc if job.kind=="cleared" else job.reason+".",1220,451,350,18,TEXT,body)
-		button(Rect2(1220,519,350,53),"quests","See quests","book")
+		button(Rect2(1220,519,170,53),"quests","Quests","book")
+		button(Rect2(1400,519,170,53),"writs","Contracts  %d"%g.war.writs.open.size(),"quill",false,true,"War contracts   [K]",18)
 	else:
 		tx(NAMES[diff-1],1434,380,16,GOLD if diff<3 else CORAL,strong,135,R)
 		tx(job.name,1220,413,26,PALE,title,350)

@@ -1,6 +1,7 @@
 extends "res://canvas.gd"
 
 const Briefing = preload("res://briefing.gd")
+const WarContracts = preload("res://war_contracts_panel.gd")
 const Quests = preload("res://quests.gd")
 const SavePanel = preload("res://save_panel.gd")
 const WarRoom = preload("res://war_room.gd")
@@ -12,6 +13,7 @@ func _draw():
 		match ui.modal:
 			"inspect": _inspect_kit()
 			"hero": _hero()
+			"writs": WarContracts.render(self)
 			"quests": Quests.render(self)
 			"war": WarRoom.render(self)
 			"engage": Briefing.render(self)
@@ -429,7 +431,7 @@ func _help():
 		["fame","Free the prisoners","Press J to follow The Winter Tithe. Start at Stoneford. Show on map selects the next destination. Contracts and deliveries pay once."],
 		["move","On the road","Click land to march or a banner to meet a party. Right-click to halt. Space pauses time. Drag to pan, scroll to zoom. F finds your company. G opens the war room."],
 		["shop","Gear and talents","Press I to equip loot. Click a portrait to choose a memory and train. Learn core talents to unlock disciplines. Hits in victories build weapon mastery."],
-		["battle","Join a battle","Click a party to attack it. Open Battles to join either side of a clash or siege. Travel takes time. You confirm the battle once in reach."],
+		["battle","Join a battle","Press K to sign war contracts. Defend a besieged town, hunt a marked band or bring rations to a losing faction. Orders close when the situation changes."],
 		["book","Save and load","Open the menu to save (Shift + S) or load (Shift + L). Battle start lets you try again after a loss. Autosaves never replace your six manual saves."]]
 	if g.status=="active" and g._wins[5]>0:
 		guide[0] = ["fame","The free valley","You freed the prisoners. Finish outstanding contracts and fight on the roads to find relics. Harder fights and kept oaths improve your chances."]

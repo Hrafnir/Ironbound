@@ -253,7 +253,7 @@ static func tick(g) -> String:
 		m.hours -= 1
 		if m.pace == 2:
 			m.forced += 1
-	War.tick(g.war)
+	g._war_hour()
 	var warnings := PackedStringArray()
 	if g.war.hour % HOURS == 0:
 		var had_freight: bool = g.strategy.freight != -1

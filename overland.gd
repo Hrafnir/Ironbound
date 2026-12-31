@@ -164,6 +164,19 @@ func _select_site(i:int):
 		follow = false
 		_bound()
 
+func focus_writ(row:Dictionary):
+	pause()
+	follow = false
+	zoom = clampf(zoom,0.48,0.85)
+	if row.kind=="hunt":
+		selected = row.target
+		center = War.party(g.war,row.target).pos
+	else:
+		_select_site(row.site)
+		center = destination
+	_bound()
+
+
 func _plan()->Dictionary:
 	if selected>=0 or g.march.site==ui.place and ui.place>=0: return {}
 	if g.march.moving and ui.place==g.march.dest and g.march.path[-1]==destination: return {}
@@ -264,7 +277,10 @@ func _hour():
 	if not g.march.moving:
 		for row in Field.active(g.war,g.march.pos): nearby[row.id] = true
 	var was_waiting:bool = not g.march.moving
+	var accepted:int = g.signed_writs.size()
 	var result := March.tick(g)
+	if accepted>g.signed_writs.size() and g.writ_news:
+		ui.say(g.writ_news[0])
 	if g.status!="active":
 		pause()
 		ui._pending()

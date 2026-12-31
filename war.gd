@@ -3,12 +3,8 @@ extends RefCounted
 ## global random stream. All state, including next waypoints, survives a save.
 const Geo = preload("res://geography.gd")
 const FACTIONS := ["The Crown","The Commons","The Church"]
-const NAMES := ["Stoneford","Iron Crag","Brookstead","Grey Abbey","Brinehaven","Wolfscar",
-	"Crow Tower","Pinefall","Ember Vein","Shield Hill","The Narrows",
-	"Lantern Rock","White Pools","Kestrel Quay","Reedwick","Saint’s Rest",
-	"Dunmere","Cinder Hall","Barrow Cross","Oakfast","The Weighhouse","Stag Hollow","Harvest End","Ashfield",
-	"Black Cairn","Rimebeck","High Tarn","Pitch Fen","Hollow Oak","Rookery","Mossgate","Farrier’s Ford",
-	"Wintermarket","Icewatch","Pale Hold","The Refuge","Split Pine","Snowmill","Bellfound","The Sluice"]
+const Writs = preload("res://writs.gd")
+const NAMES := Writs.NAMES
 const ORIGINS := [0,0,1,2,1,0,0,1,0,0,2,1,1,1,1,2,
 	2,0,0,2,1,2,1,1, 2,1,0,2,0,1,1,0, 1,0,0,1,2,1,2,2]
 const LEGACY_SITES := 16
@@ -77,16 +73,18 @@ static func fresh(seed_value:int) -> Dictionary:
 	_news(w,"The Freemen’s Host is marching on Stoneford.")
 	_news(w,"The Church sends the Order of the Thorn against Iron Crag.")
 	_news(w,"The King’s Lances approach Brookstead. The village calls for aid.")
+	Writs.refresh(w)
 	return w
 
 ## Resume existing orders and battles verbatim. Reject malformed old saves
 ## before appending anything, including references to troops that didn't exist.
 static func expand_legacy(w:Dictionary) -> bool:
-	if w.get("owners") is Array and w.owners.size()==NAMES.size(): return valid(w)
+	if w.get("owners") is Array and w.owners.size()==NAMES.size():
+		return _valid(w,false) and Writs.ensure(w)
 	if not _valid(w,true): return false
 	w.owners.append_array(ORIGINS.slice(LEGACY_SITES))
 	_frontier(w)
-	return true
+	return Writs.ensure(w)
 
 static func _frontier(w:Dictionary):
 	# Separate dice keep the first seventeen companies' opening orders intact.
@@ -244,6 +242,7 @@ static func scatter(w:Dictionary,id:int,hours:int=36) -> void:
 		if w.sieges[i].get("leader",-1)==id:
 			w.sieges[i] = {}
 			_news(w,"The siege of %s has been broken."%NAMES[i])
+	Writs.refresh(w)
 
 static func _reform(w:Dictionary,p:Dictionary):
 	var local := posts(district(p))
@@ -432,6 +431,7 @@ static func dispatch(w:Dictionary,id:int,site:int) -> bool:
 	if site>=6: action = "patrol" if own else "claim"
 	_order(p,site,action)
 	p.next_order = w.hour+72
+	Writs.refresh(w)
 	return true
 
 static func _arrive(w:Dictionary,p:Dictionary):
@@ -572,11 +572,15 @@ static func _spoils(w:Dictionary,winner:Dictionary,loser:Dictionary) -> String:
 	if loser.kind=="caravan":
 		verb = "plundered"
 		w.robberies += 1
-		if winner: winner.strength = mini(50,winner.strength+9)
+		if winner:
+			winner.strength = mini(50,winner.strength+9)
+			Writs.plunder(w,winner,loser)
 		w.treasury[loser.faction] = maxi(0,w.treasury[loser.faction]-(5 if district(loser) else 12))
 	elif loser.kind=="bandit":
 		verb = "scattered"
 		if winner: w.treasury[winner.faction] = mini(350,w.treasury[winner.faction]+(4 if district(loser) else 10))
+	else:
+		Writs.routed(w,loser)
 	return verb
 
 static func _disengage(a:Dictionary,b:Dictionary):
@@ -720,6 +724,7 @@ static func _siege_result(w:Dictionary,site:int,leader:Dictionary,assault:bool,r
 		_capture(w,site,leader)
 		if site==5 and not w.freed: return "Wolfscar’s outer wall fell. The Jarl still holds the keep."
 		return "%s captured %s."%[FACTIONS[leader.faction],NAMES[site]]
+	Writs.routed(w,leader)
 	_rout(w,leader,attack_losses)
 	return "The siege of %s was lifted."%NAMES[site]
 
@@ -754,6 +759,7 @@ static func intervene(w:Dictionary, op:Dictionary, result:String, allied_losses:
 				allied_losses if op.assault else enemy_losses,enemy_losses if op.assault else allied_losses)
 			# _capture and scatter each write their own detailed dispatch.
 			if result=="retreat": _news(w,text)
+	if text: Writs.refresh(w)
 	return text
 
 ## Public action for contracts, humanitarian aid and rival companies.
@@ -798,6 +804,7 @@ static func support(w:Dictionary,site:int,faction:int,amount:int) -> String:
 		w.stock[site] = maxi(0,w.stock[site]-amount)
 		text = "%s loses %d guards to sabotage."%[NAMES[site],loss]
 	_news(w,text)
+	Writs.refresh(w)
 	return text
 
 ## One call advances one hour. Never depends on local wall time.
@@ -808,6 +815,7 @@ static func tick(w:Dictionary) -> void:
 	for p in w.parties: _advance(w,p)
 	_contacts(w)
 	for site in 6: _siege(w,site)
+	Writs.refresh(w)
 
 static func _number(record:Dictionary,key:String,low:int,high:int=2147483647) -> bool:
 	var x = record.get(key)
@@ -823,7 +831,7 @@ static func _point(v,legacy:bool) -> bool:
 	return v is Vector2 and (not legacy or (v.x>=0 and v.y>=0)) and Geo.speed(v)>0
 
 static func valid(w:Dictionary) -> bool:
-	return _valid(w,false)
+	return _valid(w,false) and Writs.valid(w)
 
 static func _valid(w:Dictionary,legacy:bool) -> bool:
 	var sites := LEGACY_SITES if legacy else NAMES.size()

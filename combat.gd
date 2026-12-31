@@ -945,8 +945,10 @@ func report() -> Dictionary:
 				allied_losses += 1
 			else:
 				enemy_losses += 1
-	return {"result":result, "rounds":round_no, "party":party,
+	var summary := {"result":result, "rounds":round_no, "party":party,
 		"allied_losses":allied_losses, "enemy_losses":enemy_losses}
+	if kind=="field": summary.field_seed=operation.seed
+	return summary
 
 
 func dump() -> Dictionary:

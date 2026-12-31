@@ -141,6 +141,7 @@ func _migration():
 		old.parties.resize(War.LEGACY_PARTIES)
 		old.owners.resize(War.LEGACY_SITES)
 		old.erase("frontier_rng")
+		old.erase("writs")
 		var expanded:Dictionary = bytes_to_var(var_to_bytes(old))
 		assert(not War.valid(old) and War.expand_legacy(expanded) and War.valid(expanded))
 		assert(expanded.parties.slice(0,17)==old.parties and expanded.owners.slice(0,16)==old.owners)

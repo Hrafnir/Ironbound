@@ -268,12 +268,12 @@ static func _skirmish(g, p: Dictionary, order: Dictionary) -> String:
 	rng.seed = g._seed * 65537 + p.id * 1009 + (g.war.hour / 24) * 191
 	var raid: bool = order.key == "rob"
 	if rng.randi_range(1, 100) <= order.chance:
-		War.scatter(g.war, p.id, 36)
+		var bonus:String = g.Contracts.skirmish(g,p.id)
 		if raid:
 			g.gold += order.prize
-			return "Stripped the camp of %s for %d gold." % [p.name, order.prize]
+			return "Stripped the camp of %s for %d gold." % [p.name, order.prize]+bonus
 		g.fame += 2
-		return "Drove off %s for 2 rations. +2 renown." % p.name
+		return "Drove off %s for 2 rations. +2 renown." % p.name+bonus
 	var wound := 9 if raid else 6
 	var fear := 8 if raid else 5
 	for s in g.roster:
@@ -304,6 +304,7 @@ static func act(g, target: Dictionary, index: int) -> String:
 	if not order.enabled:
 		return order.reason
 	var t := _live(g, target)
+	var accepted:Array = g.Contracts.signed(g)
 	if order.key == "dispatch" and not War.dispatch(g.war, t.id, order.site):
 		return "The company cannot march there."
 	g.gold -= order.gold
@@ -344,4 +345,6 @@ static func act(g, target: Dictionary, index: int) -> String:
 			if order.loss:
 				g._spirits(-order.loss)
 			message = "Slipped past %s. They will leave you alone for a day." % t.name
+	War.Writs.refresh(g.war)
+	g.Contracts.reconcile(g,accepted)
 	return g._note(message)

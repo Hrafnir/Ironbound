@@ -33,6 +33,9 @@ var muted := false
 var in_battle := false
 var place := 0
 var quest_site := -1
+var writ_id := 0
+var writ_page := 0
+var writ_eta := -1
 var show_history := false
 var field_options := []
 var field_side := -1
@@ -116,6 +119,8 @@ func _resume_game(world:Campaign, combat:Combat, damaged:=false):
 	modal = "corrupt" if damaged else ""
 	hero = 0
 	page = 0
+	writ_id = 0
+	writ_page = 0
 	pledge = 0
 	champion = -1
 	order = "attack"
@@ -278,6 +283,7 @@ func _input(event):
 			KEY_V: command("inspect")
 			KEY_I: command("inventory")
 			KEY_J: command("quests")
+			KEY_K: command("writs")
 			KEY_F11: _fullscreen()
 			KEY_H:
 				if not modal: open("help")
@@ -429,6 +435,21 @@ func _inspect_gear():
 	mixer.fx("click")
 	open("inspect")
 
+# Both the board and the briefing quote travel to the edge of combat range.
+func _field_eta(op:Dictionary) -> int:
+	if not op: return -1
+	if Field.close(game.war,game.march.pos,op): return 0
+	var dest := Field.point(game.war,game.march.pos,op)
+	var route := Campaign.March.plan(game,dest,2,op.site if op.mode=="siege" else -1)
+	if not route: return -1
+	var index := 0
+	for step in route.steps.size():
+		index += route.steps[step]
+		var point:Vector2 = route.path[index]
+		if point.distance_to(dest)<=Field.reach(op): return step+1
+	return -1
+
+
 func open_field(target:int, initial_side := -1):
 	if in_battle or modal not in ["","war"] or game._blocked(): return
 	if atlas.caught and target!=atlas.selected: return
@@ -439,19 +460,7 @@ func open_field(target:int, initial_side := -1):
 		return
 	var op:Dictionary = field_options[0]
 	field_side = 0 if field_options.size()==1 else clampi(initial_side,-1,1)
-	field_time = 0
-	if not Field.close(game.war,game.march.pos,op):
-		field_time = -1
-		var dest := Field.point(game.war,game.march.pos,op)
-		var route := Campaign.March.plan(game,dest,2,op.site if op.mode=="siege" else -1)
-		if route:
-			var index := 0
-			for step in route.steps.size():
-				index += route.steps[step]
-				var point:Vector2 = route.path[index]
-				if point.distance_to(dest)<=Field.reach(op):
-					field_time = step+1
-					break
+	field_time = _field_eta(op)
 	if op.target>0:
 		atlas.selected = op.target
 	else:
@@ -475,6 +484,85 @@ func _deploy():
 	saves.checkpoint(self)
 
 
+func _select_writ(id:int=0, requested_page:int=0):
+	var rows := game.open_writs()
+	var size:int = panel.WarContracts.PAGE_SIZE
+	writ_page = clampi(requested_page,0,maxi(0,(rows.size()-1)/size))
+	writ_id = rows[writ_page*size].id if rows else 0
+	for i in rows.size():
+		if rows[i].id==id:
+			writ_id = id
+			writ_page = i/size
+			break
+	# The clock is paused. Plan only once per selection, never on every frame.
+	writ_eta = -1
+	var job := Campaign.War.Writs.find(game.war,writ_id)
+	if not job: return
+	if job.kind=="supply":
+		if game.march.site==job.site and not game.march.moving:
+			writ_eta = 0
+		else:
+			var route := Campaign.March.plan(game,Campaign.Contracts.Geo.PLACES[job.site],0,job.site)
+			writ_eta = route.get("hours",-1)
+	else:
+		writ_eta = _field_eta(game.writ_order(writ_id))
+
+
+func _writ_command(action:String,id:int):
+	if in_battle or game._blocked(): return
+	if action in ["writs","writ_at"]:
+		if modal not in ["","quests","writs"]: return
+		if action=="writs" and modal=="writs":
+			open("")
+			return
+		_select_writ(id if action=="writ_at" else 0)
+		toast_left = 0
+		open("writs")
+		return
+	if action=="writ_brief":
+		if modal!="engage" or field_side<0: return
+		var match_job := Campaign.Contracts.for_battle(game,field_options[field_side])
+		if match_job and match_job.id==id and not match_job.accepted:
+			game.sign_writ(id)
+			_store()
+		return
+	if modal!="writs": return
+	if action=="writ_page":
+		_select_writ(0,id)
+		return
+	var row := Campaign.War.Writs.find(game.war,id)
+	if not row: return
+	if action=="writ_select":
+		_select_writ(id)
+		return
+	if id!=writ_id: return
+	match action:
+		"writ_sign","writ_drop":
+			if action=="writ_sign": game.sign_writ(id)
+			else: game.drop_writ(id)
+			_select_writ(id)
+			_store()
+		"writ_focus":
+			open("")
+			atlas.focus_writ(row)
+		"writ_act":
+			if id not in game.signed_writs: return
+			if row.kind=="supply":
+				var message := game.deliver_writ(id)
+				if id not in game.signed_writs:
+					_store()
+					open("")
+				say(message)
+			else:
+				var op := game.writ_order(id)
+				if not op: return
+				var side := Field.choices(game.war,op.target,game._seed).find(op)
+				atlas.focus_writ(row)
+				open("")
+				open_field(op.target,side)
+	_ignore_frame = Engine.get_process_frames()
+
+
 func command(key:String):
 	if key=="inspect":
 		_inspect_gear()
@@ -488,9 +576,12 @@ func command(key:String):
 	var action := parts[0]
 	if action not in ["sign","hex","end","guard","audio","travel","start","hire","food","upgrade","learn"]: mixer.fx("click")
 	if not in_battle and not modal and atlas.command_map(action,choice): return
+	if action=="writs" or action.begins_with("writ_"):
+		_writ_command(action,choice)
+		return
 	match action:
 		"quests","quest_at":
-			if in_battle or modal not in ["","quests"] or game._blocked(): return
+			if in_battle or modal not in ["","quests","writs"] or game._blocked(): return
 			if action=="quests" and modal=="quests":
 				open("")
 				return
@@ -551,6 +642,13 @@ func command(key:String):
 			return
 		"side":
 			if modal=="engage" and choice>=0 and choice<field_options.size(): field_side = choice
+			return
+		"track_band":
+			if modal!="engage" or field_side<0: return
+			var job := Campaign.Contracts.for_battle(game,field_options[field_side])
+			if not job or not job.accepted or job.kind!="hunt": return
+			open("")
+			atlas._walk(Campaign.War.party(game.war,job.target).pos,-1,job.target)
 			return
 		"approach":
 			if modal!="engage" or field_time<=0: return

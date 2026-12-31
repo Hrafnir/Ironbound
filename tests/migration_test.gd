@@ -269,6 +269,7 @@ func _v07(g) -> Dictionary:
 	old.war.owners.resize(War.LEGACY_SITES)
 	old.war.parties.resize(War.LEGACY_PARTIES)
 	old.war.erase("frontier_rng")
+	old.war.erase("writs")
 	return old
 
 

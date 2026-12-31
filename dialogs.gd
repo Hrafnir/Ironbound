@@ -4,6 +4,7 @@ const Briefing = preload("res://briefing.gd")
 const WarContracts = preload("res://war_contracts_panel.gd")
 const Quests = preload("res://quests.gd")
 const SavePanel = preload("res://save_panel.gd")
+const ServicePanel = preload("res://service_panel.gd")
 const WarRoom = preload("res://war_room.gd")
 
 func _draw():
@@ -16,6 +17,7 @@ func _draw():
 			"writs": WarContracts.render(self)
 			"quests": Quests.render(self)
 			"war": WarRoom.render(self)
+			"service": ServicePanel.render(self)
 			"engage": Briefing.render(self)
 			"oath": _oath()
 			"recruit": _market()
@@ -166,7 +168,9 @@ func _market():
 	var candidate := g.recruit_offer(g.location)
 	_box(Rect2(356,134,888,632))
 	tx("Trade in "+Campaign.Strategy.here(g),395,200,35,PALE,title,390)
-	button(Rect2(802,166,182,47),"inventory/merchant","Equipment","armor")
+	var closed := Campaign.Service.trade_block(g)
+	button(Rect2(802,166,182,47),"inventory/merchant","Equipment","lock" if closed else "armor",false,not closed,closed)
+	if closed: tx("Enemy territory    ·    Smugglers charge 12 extra gold. No recruits or equipment.",395,259,17,CORAL,strong,810)
 	coins(1018,199,g.gold)
 	rule(395,228,810,true)
 	icon("food",428,305,47)
@@ -210,10 +214,11 @@ func _fire():
 		tx("Rest until dawn",439,498,35,PALE,title)
 		var cost := "One day costs %d gold in wages and %d %s."%[g.wages(),g.roster.size(),"ration" if g.roster.size()==1 else "rations"]
 		para(cost,440,543,715,20,TEXT)
-		var warn := g.food<g.roster.size() or g.gold<g.wages()
+		var available:int = g.gold + Campaign.Service.income(g,g.war.hour,g.war.hour+24)
+		var warn := g.food<g.roster.size() or available<g.wages()
 		var result := "Each mercenary recovers up to %d health. The company gains 7 morale."%g.rest_heal()
 		if warn:
-			var lost := (15 if g.food<g.roster.size() else 0)+(15 if g.gold<g.wages() else 0)
+			var lost := (15 if g.food<g.roster.size() else 0)+(15 if available<g.wages() else 0)
 			result = "Short on supplies. You lose %d morale. "%lost+("Without food, wounds will not heal." if g.food<g.roster.size() else "")
 		para(result,440,582,715,20,CORAL if warn else MINT)
 		rule(440,641,720,true)
@@ -226,13 +231,15 @@ func _log():
 	tx("Battle log" if battle else "Chronicle of the Grey Wolves",366,151,35,PALE,title)
 	rule(365,179,870,true)
 	if not battle:
-		tx("REPUTATION",366,223,15,GOLD,small)
+		button(Rect2(366,192,231,40),"service","Factions   [R]","crown",false,true,"Review standings and sworn service.",18)
 		tx("Oaths kept   %d     ·     Oaths broken   %d"%[g.oaths_kept,g.oaths_broken],777,223,17,MUTED,strong,452,R)
 		var i := 0
 		for faction in [Campaign.CROWN,Campaign.COMMONS,Campaign.CHURCH]:
 			var x := 367+i*296
 			tx(faction,x,264,22,PALE,title)
-			for j in 3: lozenge(x+162+j*21,256,7,GOLD if g.reputation[faction]>j else EDGE)
+			var rank:int = g.reputation[faction]
+			var title_text := Campaign.Service.status(g,i)+"  %+d"%rank
+			tx(title_text,x+145,264,16,CORAL if Campaign.Service.hostile(g,i) else MINT,strong,133,R)
 			tx(["−5 gold on gear","−4 gold on rations","+4 health in camp"][i]+" per rank",x,294,16,MUTED,strong,278)
 			i+=1
 		rule(365,322,870)
@@ -431,7 +438,7 @@ func _help():
 		["fame","Free the prisoners","Press J to follow The Winter Tithe. Start at Stoneford. Show on map selects the next destination. Contracts and deliveries pay once."],
 		["move","On the road","Click land to march or a banner to meet a party. Right-click to halt. Space pauses time. Drag to pan, scroll to zoom. F finds your company. G opens the war room."],
 		["shop","Gear and talents","Press I to equip loot. Click a portrait to choose a memory and train. Learn core talents to unlock disciplines. Hits in victories build weapon mastery."],
-		["battle","Join a battle","Press K to sign war contracts. Defend a besieged town, hunt a marked band or bring rations to a losing faction. Orders close when the situation changes."],
+		["battle","Choose a banner","Press R for Factions. Sign for 7, 14 or 28 days and inherit your employer’s enemies. K opens war contracts. Join a siege or field battle from Battles."],
 		["book","Save and load","Open the menu to save (Shift + S) or load (Shift + L). Battle start lets you try again after a loss. Autosaves never replace your six manual saves."]]
 	if g.status=="active" and g._wins[5]>0:
 		guide[0] = ["fame","The free valley","You freed the prisoners. Finish outstanding contracts and fight on the roads to find relics. Harder fights and kept oaths improve your chances."]
@@ -464,7 +471,7 @@ func _confirm():
 			msg = "Keep your wounds, lose %d morale and forfeit the reward. Three hours pass."%[7+f.operation.penalty]
 			if f.operation.enemy_faction>=0:
 				var enemy:String = Campaign.Field.faction(f.operation.enemy_faction)
-				if g.reputation[enemy]>0: msg += " Lose 1 standing with "+enemy+"."
+				if g.reputation[enemy]>-3: msg += " Lose 1 standing with "+enemy+"."
 	if corrupt:
 		para("The autosave could not be read. Load another save, quit to keep the file or start a new campaign to replace it.",511,408,578,20)
 		button(Rect2(509,515,130,61),"quit","Quit")

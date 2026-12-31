@@ -118,7 +118,7 @@ static func field_standing(g, op:Dictionary) -> String:
 	if op.penalty: terms.append("−%d morale"%op.penalty)
 	if op.enemy_faction>=0:
 		var enemy := faction(op.enemy_faction)
-		if g.reputation[enemy]>0: terms.append("−1 with "+enemy)
+		if g.reputation[enemy]>-3: terms.append("−1 with "+enemy)
 	if op.ally_faction>=0:
 		var ally := faction(op.ally_faction)
 		if g.reputation[ally]<3: terms.append("+1 with "+ally+" on victory")
@@ -129,7 +129,7 @@ static func settle(g, op:Dictionary, report:Dictionary) -> String:
 	var changes := PackedStringArray()
 	if op.enemy_faction>=0:
 		var enemy := faction(op.enemy_faction)
-		if g.reputation[enemy]>0:
+		if g.reputation[enemy]>-3:
 			g._repute(enemy,-1)
 			changes.append(enemy+" −1")
 	if op.penalty:

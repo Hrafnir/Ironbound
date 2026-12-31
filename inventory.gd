@@ -161,6 +161,7 @@ func _action(kind:String, target:int=-1):
 	if it.slot in ["ring","charm","neck"]: sound = "jewel"
 	elif it.slot in ["cloak","belt","under","pouch"]: sound = "cloth"
 	if it.rarity==3: sound = "level"
+	if g.Service.trade_block(g) and kind in ["sell","buy","buywear","forge"]: return
 	var keep := selected
 	match kind:
 		"equip","buywear":
@@ -729,25 +730,26 @@ func _comparison(s:Dictionary,it:Dictionary):
 			tx("%d AP"%plan.after.max_ap,1432,y+18,15,CORAL if plan.after.max_ap<m.max_ap else MINT,strong,125,R)
 
 func _buttons(s:Dictionary,it:Dictionary,plan:Dictionary,source:String):
+	var closed:String = g.Service.trade_block(g)
 	var main := Rect2(1139,817,431,58)
 	var other := Rect2(1139,754,207,47)
 	button(other,"review","Item details" if compare else "Compare all","battle",false,true,"Preview on every mercenary.")
 	other.position.x += 223
 	match source:
 		"stash":
-			button(other,"offer","Sell   ·   %d gold"%g.sell_price(it),"coin")
+			button(other,"offer","Sale refused" if closed else "Sell   ·   %d gold"%g.sell_price(it),"lock" if closed else "coin",false,not closed,closed)
 			button(main,"equip","Equip on "+s.name,"armor",true,plan.ok,plan.reason,22)
 		"worn":
 			var price := g.upgrade_cost(s.id,it.slot)
 			if price:
-				button(other,"forge","Forge   ·   %d gold"%price,"",false,price<=g.gold,"+2 damage" if it.slot=="main" else "+5 armor")
+				button(other,"forge","Forge closed" if closed else "Forge   ·   %d gold"%price,"lock" if closed else "",false,not closed and price<=g.gold,"+2 damage" if it.slot=="main" else "+5 armor")
 			else:
 				button(other,"slot/"+it.slot,"Find "+SLOT[it.slot].to_lower(),"quill",false,true,"Filter by slot.")
 			button(main,"takeoff","Move to stash","",true,true,"",22)
 		"merchant":
 			var price := g.buy_price(it)
-			button(other,"buy","Buy to stash","coin",false,price<=g.gold,"Spend %d gold"%price)
-			button(main,"buywear","Buy & equip    ·    %d gold"%price,"coin",true,plan.ok and price<=g.gold,plan.reason,21)
+			button(other,"buy","Buy to stash","coin",false,not closed and price<=g.gold,"Spend %d gold"%price)
+			button(main,"buywear","Enemy merchants refuse to trade" if closed else "Buy & equip    ·    %d gold"%price,"lock" if closed else "coin",not closed,not closed and plan.ok and price<=g.gold,closed if closed else plan.reason,21)
 		"company":
 			button(other,"target/%d"%g.roster.find(owners[it.id]),"View wearer")
 			button(main,"equip","Transfer to "+s.name,"armor",true,plan.ok,plan.reason,22)

@@ -52,10 +52,11 @@ func reset_map():
 	ledger = false
 	recenter()
 	selected = chasing
-	var bandit := Contact.interceptor(g)
-	if bandit:
-		selected = bandit.id
+	var guard := Contact.interceptor(g)
+	if guard:
+		selected = guard.id
 		caught = true
+		if guard.kind!="bandit": ui.open_field(guard.id,0)
 
 func recenter():
 	if caught:
@@ -105,11 +106,24 @@ func pause():
 	fraction = 0
 	last_pos.clear()
 
+# Keep the live march intact so loading a roadblock cannot bypass it and
+# an evading company can continue on the original paid route.
+func _challenge(p:Dictionary):
+	selected = p.id
+	caught = true
+	if running: pause()
+	else: ui._store()
+	ui.open_field(p.id,0)
+
 func _resume():
+	if g._blocked(): return
+	var guard := Contact.interceptor(g)
+	if guard and guard.kind!="bandit":
+		_challenge(guard)
+		return
 	if caught:
 		ui.say("Choose how to deal with the bandits first.")
 		return
-	if g._blocked(): return
 	running = true
 	if g.march.moving:
 		ui.place = g.march.dest
@@ -278,12 +292,19 @@ func _hour():
 		for row in Field.active(g.war,g.march.pos): nearby[row.id] = true
 	var was_waiting:bool = not g.march.moving
 	var accepted:int = g.signed_writs.size()
+	var patron:int = g.Service.employer(g)
 	var result := March.tick(g)
 	if accepted>g.signed_writs.size() and g.writ_news:
 		ui.say(g.writ_news[0])
 	if g.status!="active":
 		pause()
 		ui._pending()
+		return
+	# A hostile patrol has the initiative even when we were tracking
+	# another target. Normal bandits retain the ordinary roadblock panel.
+	var guard := Contact.interceptor(g)
+	if guard and guard.kind!="bandit":
+		_challenge(guard)
 		return
 	if intent and _arrived_at_fight(intent): return
 	if not intent and chasing>0:
@@ -301,12 +322,15 @@ func _hour():
 			ui._store()
 			return
 		if result=="Destination reached.": result = ""
-	var bandit := Contact.interceptor(g)
-	if bandit:
+	if guard:
 		pause()
-		selected = bandit.id
+		selected = guard.id
 		caught = true
 		ui.say("Bandits block the road. Choose your response.")
+		return
+	if patron>=0 and not g.service:
+		pause()
+		ui.say("Service to %s complete. Press R to review new offers."%War.FACTIONS[patron] + ("  "+result if result else ""))
 		return
 	if not result and was_waiting:
 		for row in Field.active(g.war,g.march.pos):

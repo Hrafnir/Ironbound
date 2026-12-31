@@ -177,6 +177,8 @@ static func plan(g, pos: Vector2, pace: int = 0, site: int = -1) -> Dictionary:
 		var meals := count - _discount(count, forced)
 		rations += meals
 		recovery += _healing(g, forced)
+		var payday:int = g.war.hour-elapsed+(i+1)*HOURS
+		gold += g.Service.income(g,maxi(g.war.hour,payday-HOURS),payday)
 		short = short or gold < wages or food < meals
 		gold += income - wages
 		food += supplies - meals

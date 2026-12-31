@@ -258,7 +258,7 @@ func _battle(kind: String, choice: String):
 		assert(g.reputation[War.FACTIONS[row.faction]] == 1)
 		assert(g.writ_news != before.writ_news)
 	elif choice == "wrong" or choice == "retreat":
-		assert(g.reputation[War.FACTIONS[row.faction]] == 0)
+		assert(g.reputation[War.FACTIONS[row.faction]] == (-1 if choice == "wrong" else 0))
 	if win and kind == "siege":
 		assert(not g.war.sieges[row.site] and g.war.owners[row.site] == op.ally_faction)
 	if win and choice != "wrong":

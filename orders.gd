@@ -55,7 +55,7 @@ func _draw():
 		retreat = "Wounds remain   ·   −%d morale   ·   %d hours"%[loss,Campaign.Field.HOURS]
 		if f.operation.enemy_faction>=0:
 			var enemy := Campaign.Field.faction(f.operation.enemy_faction)
-			if g.reputation[enemy]>0:
+			if g.reputation[enemy]>-3:
 				retreat += "   ·   %s −1"%enemy
 	button(Rect2(1220,696,350,53),"retreat","Retreat","move",false,playing,retreat)
 	rule(1219,769,350,true)

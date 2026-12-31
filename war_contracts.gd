@@ -57,6 +57,7 @@ static func _describe(g,job:Dictionary) -> Dictionary:
 	item.title = title(g.war,job)
 	item.accepted = job.id in g.signed_writs
 	item.blocked = g._blocked()
+	item.forbidden = g.Service.hostile(g,job.faction)
 	item.position = Geo.PLACES[job.site]
 	var place:String = War.NAMES[job.site]
 	if job.kind=="supply":
@@ -78,6 +79,7 @@ static func _describe(g,job:Dictionary) -> Dictionary:
 			item.objective = "Defend %s against %s."%[place,target.name]
 			item.effect = "Break the siege before the city falls."
 	item.distance = g.march.pos.distance_to(item.position)
+	if item.forbidden: item.blocked = "Enemy commission"
 	item.ready = item.blocked.is_empty()
 	return item
 
@@ -95,6 +97,7 @@ static func sign(g,id:int) -> String:
 	if g._blocked(): return g._blocked()
 	var job := Board.find(g.war,id)
 	if not _live(g,job): return "That offer has ended."
+	if g.Service.hostile(g,job.faction): return "This commission comes from an enemy."
 	if id in g.signed_writs: return "Already accepted."
 	g.signed_writs.append(id)
 	return _news(g,"Accepted · "+title(g.war,job))
@@ -122,7 +125,7 @@ static func deliver(g,id:int) -> String:
 # Capture the identity of a job before settlement removes the defeated party.
 static func for_battle(g,op:Dictionary) -> Dictionary:
 	for job in g.war.writs.open:
-		if _live(g,job) and _matches(job,op): return _describe(g,job)
+		if not g.Service.hostile(g,job.faction) and _live(g,job) and _matches(job,op): return _describe(g,job)
 	return {}
 
 static func _pay(g,job:Dictionary,ally:int) -> String:

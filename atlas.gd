@@ -121,7 +121,7 @@ func _town(i:int):
 		r.position.y = 149
 	if r.position.x<0 and p.x>0: r.position.x = 3
 	if r.end.x>MAP.end.x and p.x<MAP.end.x: r.position.x = MAP.end.x-r.size.x-3
-	var hovertext := "%s  ·  %s"%[War.NAMES[i],War.FACTIONS[owner]]
+	var hovertext := "%s  ·  %s  ·  %s"%[War.NAMES[i],War.FACTIONS[owner],Campaign.Service.status(g,owner)]
 	if i<6: hovertext += "  ·  %d defenders"%g.war.garrison[i]
 	if siege: hovertext += "  ·  Siege %d%%"%siege.progress
 	var key := "site/%d"%i
@@ -147,7 +147,10 @@ func _label(item:Array):
 	var active:bool = i in g.strategy.pacts
 	draw_rect(r.grow(2),Color("130f0ceb"))
 	panel(r,Color("36514a") if big else Color("292b28"),Color("142123") if big else Color("101312"))
-	frame(r,PALE if big else (MINT if active else BRASS))
+	var enemy := Campaign.Service.hostile(g,owner)
+	var frame_color := CORAL if enemy else (MINT if active or Campaign.Service.employer(g)==owner else BRASS)
+	frame(r,PALE if big else frame_color)
+	if enemy: draw_line(Vector2(r.position.x+2,r.position.y+2),Vector2(r.end.x-2,r.position.y+2),CORAL,1.7,true)
 	var x := r.position.x+16
 	var y := r.get_center().y
 	var flag := PackedVector2Array([Vector2(x-9,y-10),Vector2(x+9,y-10),Vector2(x+9,y+6),Vector2(x,y+11),Vector2(x-9,y+6),Vector2(x-9,y-10)])
@@ -241,7 +244,10 @@ func _traveler(p:Dictionary):
 	if compact:
 		var mark := Rect2(at-Vector2(10,10),Vector2(20,20))
 		occupied.append(mark)
-		var hovered := hot(mark.intersection(MAP),"party/%d"%p.id,"%s  ·  %s  ·  %d strength"%[p.name,KINDS[p.kind],p.strength])
+		var relation := Campaign.Service.status(g,alliance) if alliance>=0 else "Outlaw"
+		var hovered := hot(mark.intersection(MAP),"party/%d"%p.id,"%s  ·  %s  ·  %d strength  ·  %s"%[p.name,KINDS[p.kind],p.strength,relation])
+		if Campaign.Service.hostile(g,alliance) or relation=="Employer":
+			draw_arc(at,10.5,0,TAU,32,MINT if relation=="Employer" else CORAL,2.0,true)
 		for job in g.war.writs.open:
 			if job.kind=="hunt" and job.target==p.id and job.id in g.signed_writs:
 				draw_arc(at,12,0,TAU,32,MINT,2.0,true)
@@ -260,6 +266,8 @@ func _traveler(p:Dictionary):
 	occupied.append(hit.grow(1))
 	var who:String = War.FACTIONS[alliance] if alliance>=0 else "Outlaws"
 	var tip:String = "%s  ·  %s  ·  %s  ·  %d strength  ·  %s"%[p.name,KINDS[p.kind],who,p.strength,p.goal]
+	var hostile := Campaign.Service.hostile(g,alliance)
+	if alliance>=0: tip = Campaign.Service.status(g,alliance)+"   ·   "+tip
 	var key := "party/%d"%p.id
 	if p.fight:
 		key = "engage/%d"%p.id
@@ -269,6 +277,10 @@ func _traveler(p:Dictionary):
 	draw_rect(r.grow(2),INK)
 	draw_rect(r,color.darkened(0.30))
 	frame(r,PALE if over or selected==p.id else (LIGHT[alliance] if alliance>=0 else MUTED))
+	if hostile or (alliance>=0 and Campaign.Service.employer(g)==alliance):
+		var border := CORAL if hostile else MINT
+		frame(r.grow(2),border)
+		lozenge(at.x,at.y+15,4,border)
 	if p.fight:
 		r = r.grow(5)
 		draw_rect(r,Color("74231b"))
@@ -364,11 +376,17 @@ func _roster():
 	line(0,746,1190,746,EDGE)
 	tx("The Grey Wolves",26,778,25,PALE,title)
 	tx("%d / 6"%g.roster.size(),263,777,17,GOLD,strong)
-	rule(331,769,145,true)
+	button(Rect2(325,751,162,37),"service","Factions   [R]","crown",false,not caught,"Standing, pay and military service.",17)
 	button(Rect2(502,751,220,37),"inventory","Inventory    [ I ]","armor",false,true,"Compare gear, visit the merchant and equip the company.",17)
-	rule(749,769,128,true)
+	if g.service:
+		var days := ceili((g.service.end-g.war.hour)/24.0)
+		var badge:String = War.FACTIONS[g.service.faction]+"   ·   %d d"%days
+		button(Rect2(736,751,178,37),"service",badge,"",false,not caught,"Under contract   ·   +%d gold per day"%g.service.rate,16)
+	else: rule(749,769,128,true)
 	icon("coin",933,770,21)
-	tx("Wages   %d gold per day"%g.wages(),954,777,17,MUTED,strong,215,R)
+	var wages := "Wages   %d gold per day"%g.wages()
+	if g.service: wages = "Pay +%d   ·   Wages −%d / day"%[g.service.rate,g.wages()]
+	tx(wages,954,777,17,MINT if g.service else MUTED,strong,215,R)
 	var total := mini(g.roster.size()+1,6)
 	var step := 1150.0/maxi(4,total)
 	for i in total:
@@ -469,7 +487,8 @@ func _sidebar(plan:Dictionary,watched:Dictionary):
 		var label := "CURRENT LOCATION" if here else ("ON THE MARCH" if traveling else "DESTINATION")
 		_caption(label,War.NAMES[i])
 		var s := Strategy.site(g,i)
-		tx("%s   ·   %s"%[s.type,War.FACTIONS[owner]],1220,275,19,LIGHT[owner],strong,350)
+		var relation := Campaign.Service.status(g,owner)
+		tx("%s  ·  %s  ·  %s"%[s.type,War.FACTIONS[owner],relation],1220,275,18,CORAL if Campaign.Service.hostile(g,owner) else LIGHT[owner],strong,350)
 		rule(1220,288,350,true)
 		if i<6: _contract(i,here)
 		else:
@@ -491,6 +510,8 @@ func _sidebar(plan:Dictionary,watched:Dictionary):
 			_paces(628)
 	if not caught:
 		_local_orders(i,watched)
+		var faction:int = watched.faction if watched else (g.war.owners[i] if i>=0 else -1)
+		if faction>=0: hot(Rect2(1220,252,350,33),"service_at/%d"%faction,"View standing with "+War.FACTIONS[faction]+"   [R]")
 	rule(1220,686,350)
 	tx("AT "+Strategy.here(g).to_upper() if g.march.site>=0 else "OPEN COUNTRY",1220,713,14,GOLD,small,350)
 	button(Rect2(1220,725,169,52),"supplies","Trade","shop",false,not caught,"Buy rations or hire a mercenary.")
@@ -530,7 +551,9 @@ func _contract(i:int,here:bool):
 		button(Rect2(1220,323,350,37),"engage/%d"%(-i-1),"Join siege  ·  %s  %d%%"%[War.FACTIONS[siege.faction],siege.progress],"battle",true,true,"Take the walls or defend the city.",17)
 		bar(1221,358,348,4,siege.progress,100,CORAL)
 	else:
-		tx("No siege   ·   %d / 3 standing"%g.reputation[job.faction],1220,342,17,MINT,strong,350)
+		var enemy := Campaign.Service.hostile(g,g.war.owners[i])
+		var situation := "Enemy market closed" if enemy else "No siege"
+		tx("%s   ·   %+d standing"%[situation,g.reputation[job.faction]],1220,342,17,CORAL if enemy else MINT,strong,350)
 	icon("quill",1230,374,23)
 	tx("MAIN QUEST" if Campaign.Winter.current(g).site==i else "CONTRACT",1253,380,14,GOLD,small)
 	if job.kind=="cleared" or here and not job.available:
@@ -591,7 +614,8 @@ func _party_panel(p:Dictionary):
 	var far := distance>Contact.RANGE
 	var who:String = War.FACTIONS[p.faction] if p.faction>=0 else "Outlaws"
 	_caption("ROADBLOCK" if caught else KINDS[p.kind].to_upper(),p.name)
-	tx("%s   ·   %d strength"%[who,p.strength],1220,276,19,LIGHT[p.faction] if p.faction>=0 else CORAL,strong,350)
+	if p.faction>=0: who += "  ·  "+Campaign.Service.status(g,p.faction)
+	tx("%s   ·   %d strength"%[who,p.strength],1220,276,18,CORAL if p.faction<0 or Campaign.Service.hostile(g,p.faction) else LIGHT[p.faction],strong,350)
 	rule(1220,294,350,true)
 	tx("In battle" if p.fight else p.goal,1220,329,23,PALE,title,350)
 	tx("Your strength  %d   ·   %s"%[Contact.strength(g),"%d steps away"%roundi(distance) if far else "In reach"],1220,357,18,MUTED,strong,350)
@@ -601,7 +625,8 @@ func _party_panel(p:Dictionary):
 		var enemy:String = War.party(g.war,p.enemy).name if p.fight else War.NAMES[-1-subject]+" Guard"
 		tx("FIGHTING AGAINST",1220,414,15,GOLD,small)
 		tx(enemy,1220,452,24,PALE,title,350)
-		para("Fight beside either force. You lead the Grey Wolves while your allies act after your turn.",1220,496,350,19,TEXT,body)
+		var advice := "Your employer decides which side you can support. Review the banners before marching." if g.service else "Fight beside either force. You lead the Grey Wolves while your allies act after your turn."
+		para(advice,1220,496,350,19,TEXT,body)
 		button(Rect2(1220,596,350,61),key,"Join battle" if p.fight else "Join siege","battle",true)
 		return
 	var options := Contact.actions(g,p)
@@ -615,6 +640,8 @@ func _party_panel(p:Dictionary):
 		button(Rect2(1220,603,350,53),"halt","Break pursuit","move")
 		return
 	var tip := "Review the target, risks and reward. You command the battle."
-	button(Rect2(1220,600,350 if caught else 214,57),key,Field.DIRECT[p.kind],"battle",true,true,tip,19)
+	var allied:bool = p.faction>=0 and p.faction==Campaign.Service.employer(g)
+	var label:String = "Fight or evade" if caught and p.faction>=0 else Field.DIRECT[p.kind]
+	button(Rect2(1220,600,350 if caught else 214,57),key,"Employer" if allied else label,"battle",not allied,not allied,"You cannot attack your employer." if allied else tip,19)
 	if not caught:
 		button(Rect2(1445,600,125,57),"pursue" if far else "home_map","Follow" if far else "Back","move" if far else "pin",false,true,"Approach without attacking." if far else "Return to company.")

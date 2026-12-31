@@ -807,12 +807,39 @@ static func support(w:Dictionary,site:int,faction:int,amount:int) -> String:
 	Writs.refresh(w)
 	return text
 
-## One call advances one hour. Never depends on local wall time.
-static func tick(w:Dictionary) -> void:
+# Columns committed at a siege cannot also intercept a passing company.
+static func free_patrol(w:Dictionary,p:Dictionary) -> bool:
+	if p.kind not in ["army","mercenary"] or not p.strength or p.fight: return false
+	if p.action=="assault" and p.target<6:
+		if w.sieges[p.target].get("leader",-1)==p.id: return false
+		if p.pos.distance_to(Geo.PLACES[p.target])<=125: return false
+	return true
+
+# Spend exactly this hour's movement on the company, keeping the military
+# order and a valid route back to the objective even on a mid-pursuit save.
+static func _intercept(w:Dictionary,p:Dictionary,company:Vector2) -> bool:
+	if not free_patrol(w,p) or p.wait or p.hunt>0 or p.action in ["relief","muster"]: return false
+	if p.strength<14 or p.next_order>w.hour+8: return false
+	var reach := 270.0 if p.kind=="mercenary" else 225.0
+	if p.pos.distance_squared_to(company)>reach*reach: return false
+	var path := Geo.path(p.pos,company)
+	if path.is_empty(): return false
+	p.route = path
+	_walk(p,SPEED[p.kind]*Geo.speed(p.pos))
+	p.route = Geo.path(p.pos,Geo.PLACES[p.target])
+	return true
+
+## One call advances one hour. The world is autonomous when no enemies are
+## specified, in a settlement, or while the company is outside patrol reach.
+static func tick(w:Dictionary,company:=Vector2.INF,enemies:Array=[],cooldowns:Dictionary={}) -> void:
 	w.hour += 1
 	if w.hour%12==0: _accounts(w)
 	_battles(w)
-	for p in w.parties: _advance(w,p)
+	var exposed := not enemies.is_empty() and company.is_finite()
+	for p in w.parties:
+		if exposed and p.faction in enemies and cooldowns.get(p.id,0)<=w.hour and _intercept(w,p,company):
+			continue
+		_advance(w,p)
 	_contacts(w)
 	for site in 6: _siege(w,site)
 	Writs.refresh(w)

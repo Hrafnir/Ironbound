@@ -3,6 +3,7 @@ extends RefCounted
 ## Selecting a battle opens a preview without advancing the clock.
 const Field = preload("res://field_orders.gd")
 const War = preload("res://war.gd")
+const Service = preload("res://service.gd")
 const INKS := [Color("bc4135"), Color("437ebd"), Color("d39b37")]
 const TINTS := [Color("ffa18a"), Color("8acfff"), Color("ffd983")]
 const EMBLEMS := ["crown", "axe", "day"]
@@ -14,8 +15,8 @@ static func render(h) -> void:
 	h._box(Rect2(143, 68, 1314, 764))
 	h.icon("battle", 197, 110, 36)
 	h.tx("War room", 233, 122, 35, h.PALE, h.title, 285)
-	h.line(506, 96, 506, 126)
-	h.tx("Day %d   ·   %02d:00" % [1 + w.hour / 24, w.hour % 24], 534, 118, 21, h.GOLD, h.strong, 232)
+	h.line(440, 96, 440, 126)
+	h.tx("Day %d   ·   %02d:00" % [1 + w.hour / 24, w.hour % 24], 465, 118, 20, h.GOLD, h.strong, 181)
 	var sieges := 0
 	for siege in w.sieges:
 		if siege:
@@ -24,7 +25,9 @@ static func render(h) -> void:
 		w.battles, "battle" if w.battles == 1 else "battles",
 		w.captures, "capture" if w.captures == 1 else "captures",
 		sieges, "siege" if sieges == 1 else "sieges"]
-	h.tx(report, 781, 117, 19, h.TEXT, h.strong, 578, h.R)
+	h.tx(report, 648, 117, 18, h.TEXT, h.strong, 482, h.R)
+	h.button(Rect2(1156, 89, 219, 43), "service", "Relations  [R]", "quill", false, true,
+		"Select a banner to review relations and terms of service.", 18)
 	h.rule(176, 143, 1248, true)
 	for i in 3:
 		_faction(h, w, i)
@@ -41,9 +44,12 @@ static func _faction(h, w: Dictionary, faction: int) -> void:
 	var r := Rect2(x, 161, 406, 118)
 	var ink: Color = INKS[faction]
 	var tint: Color = TINTS[faction]
-	h.panel(r, Color("30342f"), h.NIGHT)
-	h.grad(r, Color(ink, 0.23), Color.TRANSPARENT, true)
-	h.frame(r, h.EDGE)
+	var text := standing(h.g, faction)
+	var tip := "%s   ·   %s. Review relations and terms of service." % [War.FACTIONS[faction], text]
+	var over: bool = h.hot(r, "service_at/%d" % faction, tip)
+	h.panel(r, Color("484b3e") if over else Color("30342f"), h.NIGHT)
+	h.grad(r, Color(ink, 0.32 if over else 0.23), Color.TRANSPARENT, true)
+	h.frame(r, h.GOLD if over else h.EDGE, over)
 	_standard(h, x + 47, 171, ink, EMBLEMS[faction])
 	h.tx(War.FACTIONS[faction], x + 96, 201, 26, h.PALE, h.title, 188)
 	h.icon("coin", x + 321, 192, 23)
@@ -60,15 +66,29 @@ static func _faction(h, w: Dictionary, faction: int) -> void:
 			else:
 				posts += 1
 		if i in [6, 16, 24, 32]:
-			mark += 8
+			mark += 5
 		var tile := Rect2(mark, 248, 6 if i < 6 else 4, 7)
-		mark += 8 if i < 6 else 6
+		mark += 7 if i < 6 else 5
 		h.draw_rect(tile.grow(1), h.INK)
 		h.draw_rect(tile, tint if mine else Color("47453c"))
 	var count := "%d %s   ·   %d %s" % [cities, "city" if cities == 1 else "cities",
 		posts, "outpost" if posts == 1 else "outposts"]
-	h.tx(count, x + 97, 231, 18, h.TEXT, h.strong, 211)
-	h.tx("%d / %d" % [cities + posts, w.owners.size()], x + 318, 231, 17, tint, h.strong, 68, h.R)
+	h.tx(count, x + 97, 231, 17, h.TEXT, h.strong, 160)
+	h.tx(text, x + 261, 231, 17, standing_ink(h, faction), h.strong, 125, h.R)
+	h.tx("%d/%d" % [cities + posts, w.owners.size()], x + 332, 257, 15, tint, h.strong, 40, h.R)
+	h.icon("arrow", x + 387, 251, 17, Color.WHITE if over else h.GOLD)
+
+
+static func standing(g, faction: int) -> String:
+	var rank: int = g.reputation[War.FACTIONS[faction]]
+	return "%s  %s" % [Service.status(g, faction), "%+d" % rank if rank else "0"]
+
+
+static func standing_ink(h, faction: int) -> Color:
+	if Service.hostile(h.g, faction): return h.CORAL
+	if faction == Service.employer(h.g): return h.MINT
+	var rank: int = h.g.reputation[War.FACTIONS[faction]]
+	return h.GOLD if rank == 0 else (h.MINT if rank > 0 else h.CORAL)
 
 
 static func _standard(h, x: int, y: int, ink: Color, emblem: String) -> void:

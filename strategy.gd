@@ -255,8 +255,9 @@ static func reason(g, i:int, choice:int) -> String:
 	if not g._blocked().is_empty(): return g._blocked()
 	if i != g.march.site or i < 6 or i >= 6+POSTS.size() or choice not in [0,1]: return "Visit the post first"
 	var post:Dictionary = POSTS[i-6]
+	if choice==0 and i in s.pacts: return ""
+	if g.Service.hostile(g,g.war.owners[i]): return "Enemy territory"
 	if choice == 0:
-		if i in s.pacts: return ""
 		if s.pacts.size() >= LIMIT: return "Release a pact first"
 		if g.gold < post.cost: return "Not enough gold"
 	else:

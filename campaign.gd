@@ -113,6 +113,9 @@ var journal: Array
 var battle: Dictionary
 var event: Dictionary
 var status: String
+const Service = preload("res://service.gd")
+var service:Dictionary
+var service_until:int
 var reputation: Dictionary
 var _wins: Array
 var _next_id: int
@@ -156,6 +159,8 @@ func reset() -> void:
 	battle = {}
 	event = {}
 	status = "active"
+	service = {}
+	service_until = 0
 	reputation = {CROWN: 0, COMMONS: 0, CHURCH: 0}
 	_wins = [0, 0, 0, 0, 0, 0]
 	_next_id = 1
@@ -306,12 +311,10 @@ func writ_order(id:int) -> Dictionary:
 
 
 func _war_hour() -> void:
-	if signed_writs.is_empty():
-		War.tick(war)
-	else:
-		var before := Contracts.signed(self)
-		War.tick(war)
-		Contracts.reconcile(self,before)
+	var before := Contracts.signed(self)
+	War.tick(war,march.pos if march.site<0 else Vector2.INF,Service.enemies(self),contacts.parties)
+	Contracts.reconcile(self,before)
+	Service.tick(self)
 
 
 func current_job() -> Dictionary:
@@ -504,21 +507,24 @@ func travel(i: int, pace: int = 0) -> String:
 
 
 func rest_heal() -> int:
-	return 18 + 4 * reputation[CHURCH]
+	return 18 + 4 * Service.rank(self,2)
 
 
 func rest() -> String:
 	if not _blocked().is_empty():
 		return _blocked()
 	var hungry := food < roster.size()
-	var warning := _day(rest_heal(), 7)
+	var healing := rest_heal()
+	var patron := Service.employer(self)
+	var warning := _day(healing, 7)
+	if patron>=0 and not service: warning += " Service to %s complete."%War.FACTIONS[patron]
 	_restock()
-	var text := "Without rations, wounds cannot heal." if hungry else "Made camp. Each warrior recovered up to %d HP." % rest_heal()
+	var text := "Without rations, wounds cannot heal." if hungry else "Made camp. Each warrior recovered up to %d HP." % healing
 	return _note(text + warning)
 
 
 func food_cost() -> int:
-	return 27 - 4 * reputation[COMMONS]
+	return 27 - 4 * Service.rank(self,1) + (12 if Service.trade_block(self) else 0)
 
 
 func buy_food() -> String:
@@ -545,8 +551,12 @@ func recruit_offer(i: int) -> Dictionary:
 		face = (face + 1) % 8
 	var candidate := _soldier(face)
 	candidate.cost = 60 + 5 * candidate.wage + 15 * (candidate.level - 1)
+	var site:int = march.site if i==location and march.site>=0 else i
+	candidate.cost -= 5 * maxi(0,Service.rank(self,war.owners[site]))
 	candidate.reason = _blocked()
-	if roster.size() >= MAX_ROSTER:
+	if Service.hostile(self,war.owners[site]):
+		candidate.reason = "Enemy territory"
+	elif roster.size() >= MAX_ROSTER:
 		candidate.reason = "Company full"
 	elif face in present:
 		candidate.name = "No recruits"
@@ -635,7 +645,7 @@ func unequip(id: int, slot: String) -> String:
 func buy_price(item: Dictionary) -> int:
 	if item.is_empty():
 		return 0
-	return maxi(ceili(item.price * 0.75), item.price - 5 * reputation[CROWN])
+	return maxi(ceili(item.price * 0.75), item.price - 5 * Service.rank(self,0))
 
 
 func sell_price(item: Dictionary) -> int:
@@ -645,6 +655,7 @@ func sell_price(item: Dictionary) -> int:
 
 
 func buy_item(item_id: int) -> String:
+	if Service.trade_block(self): return "Enemy merchants refuse to trade."
 	if not _blocked().is_empty():
 		return _blocked()
 	var item := _find_item(shop, item_id)
@@ -661,6 +672,7 @@ func buy_item(item_id: int) -> String:
 
 
 func sell_item(item_id: int) -> String:
+	if Service.trade_block(self): return "Enemy merchants refuse to trade."
 	if not _blocked().is_empty():
 		return _blocked()
 	var item := _find_item(stash, item_id)
@@ -689,10 +701,11 @@ func upgrade_cost(id: int, slot: String) -> int:
 	var item := _upgrade_item(id, slot)
 	if item.is_empty() or item.level >= 3:
 		return 0
-	return (48 if item.level == 1 else 85) - 5 * reputation[CROWN]
+	return (48 if item.level == 1 else 85) - 5 * Service.rank(self,0)
 
 
 func upgrade(id: int, slot: String) -> String:
+	if Service.trade_block(self): return "Enemy smiths refuse to work for us."
 	if not _blocked().is_empty():
 		return _blocked()
 	var item := _upgrade_item(id, slot)
@@ -787,7 +800,9 @@ func _experience(s: Dictionary, amount: int) -> bool:
 
 
 func _repute(faction: String, amount: int) -> void:
-	reputation[faction] = clampi(reputation[faction] + amount, 0, 3)
+	var old:int = reputation[faction]
+	reputation[faction] = clampi(old + amount, -3, 3)
+	if old>-2 and reputation[faction]<=-2: Service.release_conflicts(self)
 
 
 func _next_event() -> void:
@@ -967,6 +982,7 @@ func begin_field(op:Dictionary, fight:Combat) -> bool:
 		return false
 	if op not in Field.choices(war,op.target,_seed) or not Field.close(war,march.pos,op):
 		return false
+	if Service.field_block(self,op): return false
 	March.stop(self)
 	var troops := party()
 	if contacts.support==op.enemy_name:
@@ -1021,7 +1037,10 @@ func finish_battle(report: Dictionary) -> String:
 	if victory:
 		if not field:
 			if not frontier: _wins[location] += 1
-			_repute(mission.faction, 1)
+			# The prisoner trail stays open. Rescue civilians without
+			# supplying the occupying force or earning its favour.
+			if not Service.hostile(self,War.FACTIONS.find(mission.faction)):
+				_repute(mission.faction, 1)
 		gold += mission.reward
 		fame += mission.fame
 		_spirits(6 if not field else (0 if mission.penalty else 3))
@@ -1048,9 +1067,11 @@ func finish_battle(report: Dictionary) -> String:
 	Encounters.settle(self)
 	if field:
 		result += " " + Contracts.settle(self,mission,report)
+		if victory: result += Service.victory(self,mission)
 	elif victory:
 		var accepted := Contracts.signed(self)
-		War.support(war, mission.site, war.owners[mission.site], 9)
+		if not Service.hostile(self,war.owners[mission.site]):
+			War.support(war, mission.site, war.owners[mission.site], 9)
 		Contracts.reconcile(self,accepted)
 		if mission.kind == "final": war.freed = true
 		if mission.site==0 and plot.step==0:
@@ -1059,11 +1080,13 @@ func finish_battle(report: Dictionary) -> String:
 		result+=Winter.complete(self,mission.site)
 	result += Strategy.settle(self, victory)
 	# Pay the original muster, before wounds or promotion affect the payroll.
+	var patron := Service.employer(self)
 	if field:
 		result += _field_hours()
 	else:
 		result += _day(0, 0)
 		_restock()
+	if patron>=0 and not service: result += " Service to %s complete."%War.FACTIONS[patron]
 	if victory:
 		# Reserve guaranteed Jarl relics for the story. Field loot belongs
 		# to the nearest battlefield, never the last town we visited.
@@ -1125,6 +1148,7 @@ func _save_data() -> Dictionary:
 		"version":SAVE_VERSION, "day":day, "gold":gold, "food":food, "fame":fame,
 		"morale":morale, "location":location, "strategy":strategy, "roster":roster, "fallen":fallen,
 		"journal":journal, "battle":battle, "event":event, "status":status,
+		"service":service, "service_until":service_until,
 		"reputation":reputation, "wins":_wins, "next_id":_next_id,
 		"chapter":_chapter, "seed":_seed, "banner":_banner, "stories":_stories,
 		"oath":oath, "oath_member":_oath_member, "sworn":_sworn,
@@ -1176,8 +1200,9 @@ func _valid_save(data: Dictionary, legacy: bool = false) -> bool:
 	if data.status == "active" and data.roster.is_empty():
 		return false
 	for faction in [CROWN, COMMONS, CHURCH]:
-		if not data.reputation.get(faction) is int or data.reputation[faction] not in [0,1,2,3]:
+		if not data.reputation.get(faction) is int or data.reputation[faction] not in [-3,-2,-1,0,1,2,3]:
 			return false
+	if not Service.valid(data): return false
 	if data.chapter not in [0,1,2,3] or data.banner not in [0,1,2]:
 		return false
 	if not data.event.is_empty():
@@ -1334,6 +1359,9 @@ func load_game(path: String = SAVE_PATH) -> bool:
 	if data is Dictionary and not data.has("signed_writs") and not data.has("writ_news"):
 		data.signed_writs = []
 		data.writ_news = []
+	if data is Dictionary and not data.has("service") and not data.has("service_until"):
+		data.service = {}
+		data.service_until = 0
 	if data is Dictionary and not data.has("oath"):
 		data.merge({"oath":"none", "oath_member":-1, "sworn":false, "oaths_kept":0, "oaths_broken":0})
 	if data is Dictionary and data.get("version") == 1 and not _migrate_v1(data):
@@ -1360,6 +1388,8 @@ func load_game(path: String = SAVE_PATH) -> bool:
 	event = data.event
 	status = data.status
 	reputation = data.reputation
+	service = data.service
+	service_until = data.service_until
 	_wins = data.wins
 	_update_wolfscar()
 	_next_id = data.next_id

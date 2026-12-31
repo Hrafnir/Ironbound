@@ -33,6 +33,9 @@ var muted := false
 var in_battle := false
 var place := 0
 var quest_site := -1
+var service_faction := 0
+var service_term := 0
+var service_confirm := ""
 var writ_id := 0
 var writ_page := 0
 var writ_eta := -1
@@ -119,6 +122,9 @@ func _resume_game(world:Campaign, combat:Combat, damaged:=false):
 	modal = "corrupt" if damaged else ""
 	hero = 0
 	page = 0
+	service_confirm = ""
+	service_faction = 0
+	service_term = 0
 	writ_id = 0
 	writ_page = 0
 	pledge = 0
@@ -284,6 +290,7 @@ func _input(event):
 			KEY_I: command("inventory")
 			KEY_J: command("quests")
 			KEY_K: command("writs")
+			KEY_R: command("service")
 			KEY_F11: _fullscreen()
 			KEY_H:
 				if not modal: open("help")
@@ -308,6 +315,9 @@ func _fullscreen():
 	win.mode = Window.MODE_WINDOWED if win.mode==Window.MODE_FULLSCREEN else Window.MODE_FULLSCREEN
 
 func _back():
+	if modal=="service" and service_confirm:
+		service_confirm = ""
+		return
 	match modal:
 		"save_game","load_game","save_confirm","load_confirm": saves.back(self)
 		"inspect":
@@ -460,6 +470,11 @@ func open_field(target:int, initial_side := -1):
 		return
 	var op:Dictionary = field_options[0]
 	field_side = 0 if field_options.size()==1 else clampi(initial_side,-1,1)
+	if game.service and field_side<0:
+		for i in field_options.size():
+			if not Campaign.Service.field_block(game,field_options[i]):
+				field_side = i
+				break
 	field_time = _field_eta(op)
 	if op.target>0:
 		atlas.selected = op.target
@@ -563,6 +578,52 @@ func _writ_command(action:String,id:int):
 	_ignore_frame = Engine.get_process_frames()
 
 
+func _service_command(action:String,index:int):
+	if in_battle or game._blocked() or atlas.caught: return
+	var patron := Campaign.Service.employer(game)
+	if action in ["service","service_at"]:
+		if modal not in ["","war","writs","service","log"]: return
+		if modal=="service" and action=="service":
+			_back()
+			return
+		var current_site:int = game.march.site if game.march.site>=0 else game.location
+		service_faction = patron if patron>=0 else game.war.owners[current_site]
+		if action=="service_at" and index in [0,1,2]: service_faction = index
+		service_term = game.service.get("term",0)
+		service_confirm = ""
+		toast_left = 0
+		open("service")
+		return
+	if modal!="service": return
+	match action:
+		"service_select","term","cancel_service":
+			if index not in [0,1,2]: return
+			service_confirm = ""
+			toast_left = 0
+			if action=="service_select": service_faction = index
+			if action=="term": service_term = index
+			return
+		"sign_service","break_service","amends":
+			var selected := service_faction
+			var prompt:String = {"sign_service":"sign","break_service":"break","amends":"amends"}[action]
+			if prompt=="sign" and Campaign.Service.offer(game,selected,service_term).blocked: return
+			if prompt=="break" and (patron<0 or selected!=patron): return
+			if prompt=="amends" and Campaign.Service.amends_block(game,selected): return
+			if service_confirm!=prompt:
+				service_confirm = prompt
+				toast_left = 0
+				return
+			service_confirm = ""
+			match prompt:
+				"sign": say(Campaign.Service.sign(game,selected,service_term))
+				"break": say(Campaign.Service.break_contract(game))
+				"amends": say(Campaign.Service.amends(game,selected))
+			atlas.last_key.clear()
+			_store()
+			_pending()
+			_ignore_frame = Engine.get_process_frames()
+
+
 func command(key:String):
 	if key=="inspect":
 		_inspect_gear()
@@ -576,6 +637,13 @@ func command(key:String):
 	var action := parts[0]
 	if action not in ["sign","hex","end","guard","audio","travel","start","hire","food","upgrade","learn"]: mixer.fx("click")
 	if not in_battle and not modal and atlas.command_map(action,choice): return
+	if action in ["service","service_at","service_select","sign_service","break_service","amends","term","cancel_service"]:
+		_service_command(action,choice)
+		return
+	if action=="war" and modal=="service":
+		service_confirm = ""
+		atlas.command_map("war",0)
+		return
 	if action=="writs" or action.begins_with("writ_"):
 		_writ_command(action,choice)
 		return
@@ -637,6 +705,19 @@ func command(key:String):
 		"retry_battle":
 			saves.retry_battle(self)
 			return
+		"withdraw":
+			if modal!="engage" or not atlas.caught or not field_options: return
+			var guard := Campaign.War.party(game.war,atlas.selected)
+			if not guard or guard.kind=="bandit" or guard.id!=field_options[0].target: return
+			var message := Campaign.Encounters.evade(game,guard)
+			if game.contacts.parties.get(guard.id,0)>game.war.hour:
+				atlas.caught = false
+				atlas.recenter()
+				open("")
+				_store()
+				_pending()
+			say(message)
+			return
 		"engage":
 			open_field(choice)
 			return
@@ -652,11 +733,16 @@ func command(key:String):
 			return
 		"approach":
 			if modal!="engage" or field_time<=0: return
+			if field_side>=0 and Campaign.Service.field_block(game,field_options[field_side]): return
 			open("")
 			atlas.approach(field_options[0],field_side)
 			return
 		"deploy":
 			if modal!="engage" or field_side<0 or field_side>=field_options.size() or field_time!=0: return
+			var why := Campaign.Service.field_block(game,field_options[field_side])
+			if why:
+				say(why)
+				return
 			if not game.begin_field(field_options[field_side],fight):
 				say("This battle is no longer within reach.")
 				return

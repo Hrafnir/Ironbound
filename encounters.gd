@@ -11,6 +11,8 @@ const CROW_TOWER := 6
 const OUTRIDER_WARNING := 20.0
 const TOWN_COOLDOWN := 24
 const PARTY_COOLDOWN := 24
+const EVADE_COST := 4
+const EVADE_HOURS := 12
 
 
 static func fresh() -> Dictionary:
@@ -37,10 +39,18 @@ static func valid(state: Variant) -> bool:
 	return true
 
 
+# A hired company may sign with an enemy before we deploy.
+static func _available(g) -> bool:
+	if not g.contacts.support: return false
+	for p in g.war.parties:
+		if p.name==g.contacts.support: return not g.Service.hostile(g,p.faction)
+	return false
+
+
 # The battle receives copies of the roster. Never write hired bonuses back
 # to permanent equipment or spend a contract on a roadside skirmish.
 static func prepare(g, soldiers: Array) -> Array:
-	if not g.contacts.support.is_empty():
+	if _available(g):
 		for s in soldiers:
 			s.skill += 5
 			s.defense += 3
@@ -51,8 +61,9 @@ static func settle(g) -> String:
 	if g.contacts.support.is_empty():
 		return ""
 	var name: String = g.contacts.support
+	var helped := _available(g)
 	g.contacts.support = ""
-	return " %s have earned their pay." % name
+	return (" %s have earned their pay." if helped else " %s joined the enemy and withdrew their support.") % name
 
 
 static func strength(g) -> int:
@@ -88,6 +99,8 @@ static func _blocked(g, t: Dictionary) -> String:
 			return "Visit %s first." % g.sites[t.target].name
 		until = g.contacts.towns[t.target]
 	else:
+		if g.Service.hostile(g,t.faction):
+			return "You cannot aid or trade with an enemy."
 		if g.march.pos.distance_to(t.pos) > RANGE:
 			return "Move closer to this party."
 		if t.fight > 0:
@@ -99,21 +112,39 @@ static func _blocked(g, t: Dictionary) -> String:
 
 
 static func interceptor(g) -> Dictionary:
-	if not g.march.moving or g.march.site >= 0 or g._blocked():
+	if g.march.site >= 0 or g._blocked():
 		return {}
 	var nearest := {}
 	# The outriders at Crow Tower warn us before the raiders close in.
 	var distance := INTERCEPT - (OUTRIDER_WARNING if CROW_TOWER in g.strategy.pacts else 0.0)
 	for p in g.war.parties:
-		if p.kind != "bandit" or p.strength <= 0 or p.fight > 0:
-			continue
-		if g.contacts.parties.get(p.id, 0) > g.war.hour:
+		if p.strength <= 0 or p.fight > 0 or g.contacts.parties.get(p.id,0) > g.war.hour:
 			continue
 		var d: float = g.march.pos.distance_to(p.pos)
-		if d <= distance:
-			nearest = p
-			distance = d
+		if d > distance: continue
+		if p.kind == "bandit":
+			if not g.march.moving: continue
+		elif not War.free_patrol(g.war,p) or not g.Service.hostile(g,p.faction):
+			continue
+		nearest = p
+		distance = d
 	return nearest
+
+
+# A fighting withdrawal protects the march from nearby allies of the patrol
+# too. It never shortens the longer truce earned by actually fighting.
+static func evade(g,p:Dictionary) -> String:
+	var guard := interceptor(g)
+	if not guard or guard.kind=="bandit" or guard.id!=p.get("id") or guard.kind!=p.get("kind"):
+		return "No enemy patrol is blocking the road."
+	if g.morale<=EVADE_COST:
+		return "You need at least %d morale to slip away."%(EVADE_COST+1)
+	g._spirits(-EVADE_COST)
+	var until:int = g.war.hour+EVADE_HOURS
+	for q in g.war.parties:
+		if q.kind in ["army","mercenary"] and g.Service.hostile(g,q.faction):
+			g.contacts.parties[q.id] = maxi(until,g.contacts.parties.get(q.id,0))
+	return g._note("Slipped past %s. −%d morale. Safe from enemy patrols for %d h."%[guard.name,EVADE_COST,EVADE_HOURS])
 
 
 static func _offer(key: String, title: String, desc: String, gold := 0, food := 0, reason := "") -> Dictionary:
@@ -124,7 +155,7 @@ static func _standing(g, ally: int, rival := -1) -> String:
 	var text: String = War.FACTIONS[ally].trim_prefix("The ")
 	if g.reputation[War.FACTIONS[ally]] < 3:
 		text += " +1"
-	if rival >= 0 and g.reputation[War.FACTIONS[rival]] > 0:
+	if rival >= 0 and g.reputation[War.FACTIONS[rival]] > -3:
 		text += " / %s −1" % War.FACTIONS[rival].trim_prefix("The ")
 	return text
 
@@ -143,6 +174,12 @@ static func _town(g, site: int) -> Array:
 		var full: bool = siege.strength >= 120 and siege.progress >= 99
 		orders.append(_offer("invade", "Aid siege · 36 gold", effect, 36, 0,
 			"Siege at full strength." if full else ""))
+	for order in orders:
+		var beneficiary:int = owner if order.key=="fortify" else siege.faction
+		if g.Service.hostile(g,beneficiary):
+			order.reason = "You cannot aid an enemy."
+		elif siege and g.Service.employer(g)==(siege.faction if order.key=="fortify" else owner):
+			order.reason = "You cannot attack your employer."
 	return orders
 
 
@@ -173,6 +210,8 @@ static func _destination(g, party: Dictionary, defend: bool) -> int:
 	var targets := War.posts(area) if area else range(6)
 	for i in targets:
 		if (g.war.owners[i] == party.faction) != defend:
+			continue
+		if not defend and g.war.owners[i] == g.Service.employer(g):
 			continue
 		var siege: Dictionary = g.war.sieges[i] if i < 6 else {}
 		if not defend and siege and siege.faction != party.faction:

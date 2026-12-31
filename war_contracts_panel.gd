@@ -21,8 +21,9 @@ static func render(h) -> void:
 	h.tx("War contracts", 231, 116, 36, h.PALE, h.title, 316)
 	h.line(549, 86, 549, 119)
 	h.tx("Day %d   ·   %02d:00" % [hour / 24 + 1, hour % 24], 579, 112, 21, h.GOLD, h.strong, 204)
-	h.tx("%d listed     ·     %d signed" % [orders.size(), signed_count], 794, 111, 20,
-		h.MINT if signed_count else h.TEXT, h.strong, 345, h.R)
+	h.tx("%d listed   ·   %d signed" % [orders.size(), signed_count], 766, 111, 18,
+		h.MINT if signed_count else h.TEXT, h.strong, 182, h.R)
+	h.button(Rect2(972, 80, 181, 45), "service", "Factions", "crown", false, true, "Long-term contracts and standing   [R]")
 	h.button(Rect2(1170, 80, 179, 45), "quests", "Quests", "book", false, true, "Open the quest journal.")
 	h.button(Rect2(1379, 80, 44, 45), "back", "", "close", false, true, "Close  [Esc]")
 	h.rule(176, 141, 1248, true)
@@ -91,11 +92,11 @@ static func _row(h, job: Dictionary, y: int, selected: bool) -> void:
 		h.line(181, y + 77, 608, y + 77, Color("66533588"))
 	h.icon(MARK[job.kind], 207, y + 28, 31)
 	h.lozenge(207, y + 53, 5, tint)
-	h.tx(job.title, 234, y + 30, 20, h.PALE if selected else h.TEXT, h.strong, 281)
+	h.tx(job.title, 234, y + 30, 20, h.MUTED if job.forbidden else (h.PALE if selected else h.TEXT), h.strong, 281)
 	var place: String = War.NAMES[job.site]
 	if job.kind == "hunt": place += " road"
 	h.tx("%s   ·   %s" % [War.FACTIONS[job.faction], place], 234, y + 55, 16, tint, h.strong, 264)
-	h.icon("coin", 545, y + 23, 22)
+	h.icon("lock" if job.forbidden else "coin", 545, y + 23, 22)
 	h.tx(job.gold, 555, y + 30, 19, h.GOLD, h.strong, 42, h.R)
 	var timing := _timing(h, job)
 	h.tx(timing.text, 501, y + 55, 16, h.CORAL if timing.urgent else h.MUTED, h.strong, 96, h.R)
@@ -177,13 +178,14 @@ static func _detail(h, job: Dictionary) -> void:
 		status = "You will miss this clash. You can still track the band if it survives."
 	if late:
 		status = "A normal march would miss the deadline. Check the forced route." if delivery else "Even a forced march may miss the deadline at this distance."
-	h.tx(status, 664, 676, 19, h.CORAL if late else (h.MINT if job.accepted and job.ready else h.TEXT), h.body, 758)
+	if job.forbidden: status = "Enemy commission. Open Factions to review your standing and contract."
+	h.tx(status, 664, 676, 19, h.CORAL if late or job.forbidden else (h.MINT if job.accepted and job.ready else h.TEXT), h.body, 758)
 	var enabled: bool = job.accepted and job.ready
 	var tip := "Hand over %d rations." % job.food if delivery else "Open the field briefing and review your orders."
 	if not enabled: tip = job.blocked if job.accepted else "Accept the contract first."
 	var action := "writ_drop/" if job.accepted else "writ_sign/"
 	h.button(Rect2(664, 700, 250, 62), action + str(job.id), "Release contract" if job.accepted else "Accept contract",
-		"quill", not job.accepted, true, "Give up this contract." if job.accepted else "Add this contract to your signed orders.", 20)
+		"lock" if job.forbidden else "quill", not job.accepted and not job.forbidden, not job.forbidden, "Give up this contract." if job.accepted else "Add this contract to your signed orders.", 20)
 	h.button(Rect2(929, 700, 226, 62), "writ_focus/%d" % job.id, "Show on map", "pin", false, true,
 		"Locate the target on the map.", 20)
 	h.button(Rect2(1170, 700, 253, 62), "writ_act/%d" % job.id, "Deliver %d rations" % job.food if delivery else "Review battle", "food" if delivery else "battle",

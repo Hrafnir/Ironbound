@@ -13,7 +13,10 @@ static func render(h):
 	var options:Array = ui.field_options
 	var pick:int = ui.field_side
 	var op:Dictionary = options[maxi(0,pick)]
-	var job:Dictionary = h.g.Contracts.for_battle(h.g,op) if pick>=0 else {}
+	var blocked:String = h.g.Service.field_block(h.g,op)
+	var ambush:bool = ui.atlas.caught and op.enemy_kind in ["army","mercenary"]
+	var bonus_pay:int = h.g.Service.victory_bonus(h.g,op)
+	var job:Dictionary = h.g.Contracts.for_battle(h.g,op) if pick>=0 and not blocked else {}
 	var signed_job:bool = job and job.accepted
 	var single:bool = options.size()==1
 	var siege:bool = op.mode=="siege"
@@ -30,11 +33,14 @@ static func render(h):
 	var state:String = "FIELD BATTLE" if op.mode=="clash" else ("ON THE ROAD" if single else "AT THE GATES")
 	if siege: state += "   ·   %d%%"%h.g.war.sieges[op.site].progress
 	if op.mode=="clash": state += "   ·   %d H LEFT"%War.party(h.g.war,op.target).fight
+	if ambush:
+		state = "ENEMY PATROL   ·   INTERCEPTED"
+		heading = "Stopped by "+op.enemy_name
 	h.tx(state,277,191,15,h.GOLD,h.small,700,h.L,true)
 	h.tx(heading,275,239,41,h.PALE,h.title,1005,h.L,true)
 	h.button(Rect2(1301,91,44,44),"back","","close",false,true,"Back to the map  [Esc]")
 	h.rule(239,259,1122,true)
-	var prompt := "Review the attack" if single else "Choose a side"
+	var prompt := "Stand and fight or evade" if ambush else ("Review the attack" if single else "Choose a side")
 	h.tx(prompt,277,303,25,h.PALE,h.title,424)
 	var proximity:String = "In reach" if ui.field_time==0 else ("Forced march   ·   ~%d h"%ui.field_time if ui.field_time>0 else "Out of reach")
 	h.tx("%s    ·    %d h in battle"%[proximity, Field.HOURS],798,302,19,h.GOLD,h.strong,525,h.R)
@@ -44,7 +50,9 @@ static func render(h):
 	h.rule(277,485,1046,true)
 	if pick<0:
 		h.tx("Your orders",277,532,25,h.PALE,h.title)
-		h.para("Choose either banner to see your objective, pay and the effect on your standing. Your allies will act after your turn.",277,573,985,22,h.TEXT,h.body,1.32)
+		var prompt_text := "Choose either banner to see your objective, pay and the effect on your standing. Your allies will act after your turn."
+		if blocked: prompt_text = "Both armies are fighting against your employer. You cannot support either side."
+		h.para(prompt_text,277,573,985,22,h.TEXT,h.body,1.32)
 		h.tx("You command the Grey Wolves. Gold rings mark allied troops.",277,656,20,h.MINT,h.strong,1000)
 	else:
 		h.tx("OBJECTIVE",278,523,14,h.GOLD,h.small)
@@ -64,7 +72,7 @@ static func render(h):
 			elif op.enemy_kind=="army": consequence = "Victory routs the army and leaves its faction short of troops."
 			if h.g.contacts.support==op.enemy_name: consequence = "You forfeit their hired support by attacking them."
 		h.tx(consequence,277,595,20,h.TEXT,h.body,1046)
-		var prize := "%d gold"%[op.reward+(25 if 11 in h.g.strategy.pacts else 0)+(job.gold if signed_job else 0)]
+		var prize := "%d gold"%[op.reward+bonus_pay+(25 if 11 in h.g.strategy.pacts else 0)+(job.gold if signed_job else 0)]
 		var fame:int = op.fame+(job.fame if signed_job else 0)
 		if fame: prize += "   ·   %d renown"%fame
 		if op.rations: prize += "   ·   %d rations"%op.rations
@@ -73,6 +81,10 @@ static func render(h):
 		h.line(746,621,746,677,h.EDGE)
 		h.tx("STANDING & MORALE",772,638,14,h.GOLD,h.small)
 		h.tx(Field.field_standing(h.g,op),772,669,20,h.TEXT,h.strong,551)
+	if blocked and pick>=0:
+		h.tx("Contract restriction",486,524,17,h.CORAL,h.strong,535,h.C)
+	elif bonus_pay and not job and pick>=0:
+		h.tx("Service bonus   ·   +%d gold included"%bonus_pay,486,524,17,h.MINT,h.strong,535,h.C)
 	if job:
 		var bonus := "+%d gold  ·  +%d renown"%[job.gold,job.fame]
 		if signed_job:
@@ -91,13 +103,21 @@ static func render(h):
 	elif pick>=0 and not single: note = "Allies act after your turn. Look for gold rings beneath their feet."
 	var track:bool = signed_job and job.kind=="hunt" and op.mode=="clash" and ui.field_time>=War.party(h.g.war,op.target).fight
 	if track: note = "You will miss this clash. Track the band in case it survives."
-	h.tx(note,277,725,18,h.MUTED,h.strong,1046)
-	h.button(Rect2(277,747,274,58),"back","Back to map","",false,true,"Leave without committing.",21)
+	if blocked: note = blocked if pick>=0 else "You can review the banners, but your employer forbids joining either side."
+	if ambush: note = "Slipping away costs 4 morale and deters enemy patrols for 12 hours." if h.g.morale>4 else "You need at least 5 morale to slip away."
+	h.tx(note,277,725,18,h.CORAL if blocked else h.MUTED,h.strong,1046)
+	if ambush:
+		h.button(Rect2(277,747,316,58),"withdraw","Slip away   ·   −4 morale","move",false,h.g.morale>4,note,20)
+	else:
+		h.button(Rect2(277,747,274,58),"back","Back to map","",false,true,"Leave without committing.",21)
 	var go:bool = ui.field_time!=0
 	var enabled:bool = (ui.field_time>0 and not (op.mode=="clash" and ui.field_time>=War.party(h.g.war,op.target).fight)) if go else pick>=0
 	var label := "Intercept party" if single else ("March to siege" if siege else "March to battle")
 	if not go:
 		label = "Fight battle" if single else ("Choose a side above" if pick<0 else "Fight for "+op.ally_name)
+	if blocked:
+		h.button(Rect2(639,747,684,58),"deploy","Barred by contract","lock",false,false,blocked,22)
+		return
 	if track:
 		h.button(Rect2(639,747,684,58),"track_band","Track "+op.enemy_name,"move",true,true,"Follow the band at normal pace.",22)
 		return
@@ -121,11 +141,14 @@ static func _side(h,side:int,op:Dictionary,single:bool):
 	var tag := "YOUR COMPANY" if ours else ("OPPOSITION" if single else "SUPPORT")
 	if op.mode=="siege": tag = "JOIN ATTACKERS" if op.assault else "JOIN DEFENDERS"
 	if not single and chosen: tag = "YOUR ALLIES"
+	var barred:bool = not single and not h.g.Service.field_block(h.g,op).is_empty()
+	if barred: tag = "BARRED BY CONTRACT"
+	if single and not ours and faction>=0: tag = h.g.Service.status(h.g,faction).to_upper()
 	if not single:
 		h.draw_circle(Vector2(x+467,350),10,h.INK)
 		h.draw_arc(Vector2(x+467,350),10,0,TAU,32,h.GOLD,1.6,true)
 		if chosen: h.draw_circle(Vector2(x+467,350),6,h.GOLD,true,-1,true)
-	h.tx(tag,x+142,355,14,h.GOLD if chosen or hover else h.PALE,h.small,314)
+	h.tx(tag,x+142,355,14,h.CORAL if barred else (h.GOLD if chosen or hover else h.PALE),h.small,314)
 	h.tx(name_text,x+141,391,26,h.PALE,h.title,342)
 	h.tx("Mercenary company" if ours else Field.faction(faction)+"   ·   "+Field.TROOPS[kind],x+142,419,17,tint,h.strong,336)
 	h.tx("%d strength"%strength,x+142,446,18,h.TEXT,h.strong,324)

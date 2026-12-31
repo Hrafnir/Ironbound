@@ -39,7 +39,7 @@ func _draw():
 	for i in 4:
 		var x := 1354+i*62
 		var k:String = ["log","audio","help","menu"][i]
-		var a := hot(Rect2(x-25,10,50,55),k,["Battle log" if ui.in_battle else "Chronicle and reputation","Toggle sound  [M]","How to play  [H]","Game menu  [Esc]"][i])
+		var a := hot(Rect2(x-25,10,50,55),k,["Battle log" if ui.in_battle else "Chronicle and reputation","Toggle sound  [M]","How to play  [H]","Game menu  ·  Save and load  [Esc]"][i])
 		if a: draw_circle(Vector2(x,37),22,Color("4c4130"))
 		if i==2:
 			draw_arc(Vector2(x,37),12,0,TAU,40,GOLD,1.8,true)

@@ -1135,21 +1135,30 @@ func _valid_save(data: Dictionary, legacy: bool = false) -> bool:
 				if s.id == data.event.member and s.weapon_level != 3:
 					return false
 	if not data.battle.is_empty():
-		if not data.event.is_empty() or not Combat.valid_state(data.battle):
+		if data.status!="active" or not data.event.is_empty() or not _valid_board(data.battle,data.roster,field):
 			return false
-		var deployed := 0
-		for u in data.battle.units:
-			if u.team != 0 or (field and u.party_id==-1):
-				continue
-			if field and (u.id!=deployed or deployed>=data.roster.size() or u.party_id!=data.roster[deployed].id):
+		if data.battle.has("opening"):
+			var first = data.battle.opening
+			if not first is Dictionary or first.has("opening") or not _valid_board(first,data.roster,field):
 				return false
-			if not ids.get(u.party_id, false):
+			if not first.get("can_deploy",false) or first.kind!=data.battle.kind or first.get("operation")!=data.battle.get("operation"):
 				return false
-			ids[u.party_id] = false
-			deployed += 1
-		if deployed != data.roster.size():
-			return false
 	return legacy or Armory.valid_inventory(data)
+
+
+# Only the persistent mercenaries are selectable. Guests follow the roster.
+func _valid_board(state:Dictionary, members:Array, field:bool) -> bool:
+	if not Combat.valid_state(state): return false
+	var actor = state.get("actor",0)
+	if not actor is int or actor<0 or actor>=members.size(): return false
+	if not state.get("can_deploy",false) is bool: return false
+	if state.get("can_deploy",false) and (state.round_no!=1 or state.turn!=0 or state.result): return false
+	var deployed := 0
+	for u in state.units:
+		if u.team != 0 or (field and u.party_id==-1): continue
+		if u.id!=deployed or deployed>=members.size() or u.party_id!=members[deployed].id: return false
+		deployed += 1
+	return deployed==members.size()
 
 
 # Migrate the decoded copy without touching the running game. Legacy saves

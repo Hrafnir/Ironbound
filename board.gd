@@ -97,6 +97,11 @@ func _head_rect(cell: Vector2i) -> Rect2:
 	return Rect2(center(cell) - Vector2(21, 66), Vector2(42, 32))
 
 
+func clear_effects():
+	_clips.clear()
+	_numbers.clear()
+
+
 func animate(events: Array) -> float:
 	_clips.clear()
 	var start: float = ui.clock

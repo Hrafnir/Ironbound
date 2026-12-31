@@ -28,6 +28,7 @@ var toast := ""
 var toast_left := 0.0
 var save_path := Campaign.SAVE_PATH
 var save_failed := false
+var saves := preload("res://save_book.gd").new()
 var muted := false
 var in_battle := false
 var place := 0
@@ -93,21 +94,46 @@ func _ready():
 	_surface()
 	add_child(mixer)
 	for view in [atlas,board,hud,header,inventory,panel]:
-		view.bind(self)
 		add_child(view)
-	if FileAccess.file_exists(save_path):
-		if not game.load_game(save_path):
-			modal = "corrupt"
-		elif game.battle:
-			if fight.restore(game.battle):
-				replace_slot = game.battle.get("can_deploy",false)
-				actor = clampi(game.battle.get("actor",0),0,game.roster.size()-1)
-				in_battle = true
-			else:
-				modal = "corrupt"
+	var damaged := FileAccess.file_exists(save_path) and (not game.load_game(save_path) or (not game.battle.is_empty() and not fight.restore(game.battle)))
+	_resume_game(game,fight,damaged)
+
+func slot_path(id:int) -> String:
+	return saves.path(save_path,id)
+
+func _resume_game(world:Campaign, combat:Combat, damaged:=false):
+	game = world
+	fight = combat
+	for view in [atlas,board,hud,header,inventory,panel]:
+		view.bind(self)
+		view.regions.clear()
+	board.clear_effects()
+	busy = 0
+	transition = 0
+	last_modal = ""
+	modal = "corrupt" if damaged else ""
+	hero = 0
+	page = 0
+	pledge = 0
+	champion = -1
+	order = "attack"
+	browse_spoils = false
+	field_options = []
+	inspected = {}
+	casualties = []
+	report_text = ""
+	toast_left = 0
+	save_failed = false
+	in_battle = not damaged and not game.battle.is_empty()
+	replace_slot = in_battle and game.battle.get("can_deploy",false)
+	actor = game.battle.get("actor",0) if in_battle else 0
 	atlas.reset_map()
 	_sync()
-	if not modal: _pending()
+	saves.can_retry = false
+	if in_battle:
+		saves.checkpoint(self)
+	elif not damaged:
+		_pending()
 
 func _sync():
 	inventory.visible = modal=="inventory"
@@ -126,12 +152,17 @@ func _sync():
 	hint = ""
 	_ignore_frame = Engine.get_process_frames()
 
+func _capture():
+	if not in_battle: return
+	var state := fight.dump()
+	state.actor = actor
+	state.can_deploy = replace_slot
+	if game.battle.has("opening"): state.opening = game.battle.opening
+	game.battle = state
+
 func _store():
 	if modal=="corrupt": return
-	if in_battle:
-		game.battle = fight.dump()
-		game.battle.actor = actor
-		game.battle.can_deploy = replace_slot
+	_capture()
 	save_failed = not game.save_game(save_path)
 
 func _pending():
@@ -235,6 +266,10 @@ func _input(event):
 		if event.button_index==MOUSE_BUTTON_WHEEL_UP and modal=="log":
 			page = maxi(0,page-1)
 	elif event is InputEventKey and event.pressed and not event.echo:
+		if event.shift_pressed and not (event.ctrl_pressed or event.meta_pressed or event.alt_pressed):
+			if event.keycode in [KEY_S,KEY_L] and modal not in ["inventory","inspect"]:
+				command("save_game" if event.keycode==KEY_S else "load_game")
+				return
 		match event.keycode:
 			KEY_ESCAPE: _back()
 			KEY_M: command("audio")
@@ -265,6 +300,7 @@ func _fullscreen():
 
 func _back():
 	match modal:
+		"save_game","load_game","save_confirm","load_confirm": saves.back(self)
 		"inspect":
 			modal = last_modal
 			last_modal = inspect_parent
@@ -431,6 +467,9 @@ func _deploy():
 	_sync()
 	mixer.fx("start")
 	toast_left = 0
+	_capture()
+	game.battle.opening = game.battle.duplicate(true)
+	saves.checkpoint(self)
 
 
 func command(key:String):
@@ -447,6 +486,18 @@ func command(key:String):
 	if action not in ["sign","hex","end","guard","audio","travel","start","hire","food","upgrade","learn"]: mixer.fx("click")
 	if not in_battle and not modal and atlas.command_map(action,choice): return
 	match action:
+		"save_game","load_game":
+			saves.show(self,action=="save_game")
+			return
+		"slot":
+			saves.choose(self,choice)
+			return
+		"commit_slot":
+			saves.commit(self)
+			return
+		"retry_battle":
+			saves.retry_battle(self)
+			return
 		"engage":
 			open_field(choice)
 			return
@@ -554,14 +605,8 @@ func command(key:String):
 			_open_pack("loot" if game.last_loot else "stash")
 			return
 		"new":
-			game.reset()
-			hero = 0
-			browse_spoils = false
-			atlas.reset_map()
-			busy = 0
-			in_battle = false
+			_resume_game(Campaign.new(),Combat.new())
 			transition = 0.38
-			open("")
 		"rest":
 			say(game.rest())
 			transition = 0.38

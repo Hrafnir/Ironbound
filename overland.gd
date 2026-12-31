@@ -371,7 +371,7 @@ func handle(event)->bool:
 	return false
 
 func command_map(action:String,choice:int)->bool:
-	if caught and action not in ["engage","contact","zoom","audio","full","help","menu","quit","back","home_map"]:
+	if caught and action not in ["engage","contact","zoom","audio","full","help","menu","save_game","load_game","quit","back","home_map"]:
 		ui.say("Choose a response to the ambush.")
 		return true
 	match action:

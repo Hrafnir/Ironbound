@@ -2,7 +2,9 @@
 
 Lead the Grey Wolves in a single-player mercenary RPG made in Godot 4.8. The Jarl holds the mountain pass, your soldiers expect pay tomorrow, and Runa’s brother is in the cells at Wolfscar.
 
-**Version 0.6.0** lets you fight the battles you see on the world map. Ride to a caravan’s defense, raid it for provisions or help a faction capture a city. You command the Grey Wolves in turn-based combat. Allied troops fight beside you, and their losses carry over to the campaign.
+Ride to a caravan’s defense, raid it for provisions or help a faction capture a city. You command the Grey Wolves in turn-based combat. Allied troops fight beside you, and their losses carry over to the campaign.
+
+**Version 0.7.0** adds six manual save slots and a checkpoint at the start of each battle. Save before choosing sides in a siege, or retry a costly fight from deployment.
 
 [**Play Ironbound in your browser**](https://hrafnir.github.io/Ironbound/) · [Download the game](https://github.com/Hrafnir/Ironbound/releases/latest)
 
@@ -12,13 +14,25 @@ Lead the Grey Wolves in a single-player mercenary RPG made in Godot 4.8. The Jar
 
 **[Play online](https://hrafnir.github.io/Ironbound/)** in a desktop browser with WebGL 2 and a mouse. Each player has a separate campaign in their browser profile. Clearing site data or playing in private mode can erase progress. Desktop and browser saves are separate.
 
-**Offline browser** — Extract the entire [browser ZIP](https://github.com/Hrafnir/Ironbound/releases/download/v0.6.0/Ironbound-0.6.0-Browser.zip) and open **Play Ironbound.html**. Keep the assets folder beside it. Support for local files varies by browser.
+**Offline browser** — Extract the entire [browser ZIP](https://github.com/Hrafnir/Ironbound/releases/download/v0.7.0/Ironbound-0.7.0-Browser.zip) and open **Play Ironbound.html**. Keep the assets folder beside it. Support for local files varies by browser.
 
 **Godot desktop** — Import **project.godot** into Godot 4.8 and press **F5**. You can also download **Ironbound.pck** from Releases and run `godot --main-pack Ironbound.pck` using Godot 4.8.
 
-The game keeps a single campaign in `user://ironbound.save`. It records your route, the side you picked on the march, the war, hired support, active oath and tactical battle, even during an allied or enemy turn. On macOS the desktop save is under `~/Library/Application Support/Godot/app_userdata/Ironbound/`. Starting a new campaign replaces that save after confirmation.
+## Save, load and retry
 
-**Saves from 0.5.0 are compatible**, including archived campaigns. You can continue your current war without starting over.
+Ironbound resumes your **Autosave** on launch. It records your route, the side you picked on the march, the war, hired support, active oath and tactical battle, even during an allied or enemy turn.
+
+* **Shift + S** opens **Save game** from the map or an active battle. Pick one of six manual slots. Empty slots save immediately. Replacing an occupied slot requires confirmation. Finish any open event or battle report before saving.
+* **Shift + L** opens **Load game**. Check the day, location or battle round, then confirm your choice. Loading a manual save or checkpoint replaces the autosave. Starting a new campaign also replaces the autosave. Your six manual saves stay intact.
+* **Retry battle** is available in the battle menu and on a defeat or retreat report. Confirm to undo the attempt and return to deployment before the first turn. Your chosen side or oath stays the same. To change that choice, load a save made before deployment.
+
+![Load game with the autosave, battle start and six manual slots](screenshots/LoadGame.png)
+
+**Battle start** holds one deployment at a time. Starting another fight replaces it. A manual save made during a battle also carries that fight’s own retry point. Battles already underway when you upgrade from an older version have no checkpoint.
+
+On desktop, the autosave is `user://ironbound.save`. The checkpoint adds `.battle` and manual saves add `.slot1` through `.slot6`. On macOS these files are under `~/Library/Application Support/Godot/app_userdata/Ironbound/`. If the browser warns that storage is unavailable, saves may last only until you close the game.
+
+**Saves from 0.6.0 and 0.5.0 are compatible**, including archived campaigns. You can continue your current war without starting over.
 
 **Upgrading from 0.4.0 or earlier?** The war begins at midnight on your current campaign day. The company resumes at its last town or frontier post and keeps its equipment, injuries, training, pacts, cargo and unfinished battles. Veterans from before the training system receive unspent points and a choice of memory. Back up your save before upgrading if you plan to return to an older version.
 
@@ -178,6 +192,7 @@ Each victory brings two to four pieces. A kept oath adds a local reward. More di
 | Tab | Cycle through mercenaries who still have AP |
 | Q / W / E | Basic attack, weapon skill, guard |
 | Space | Pause or resume the map clock, or end your turn in battle |
+| Shift + S / Shift + L | Open Save game / Load game |
 | H / M | Contextual help, toggle sound |
 | Esc / F11 | Menu or back, toggle fullscreen |
 
@@ -201,6 +216,7 @@ godot --headless -s res://tests/intervention_test.gd
 godot --headless -s res://tests/field_combat_test.gd
 godot --headless -s res://tests/field_campaign_test.gd
 godot --headless --fixed-fps 60 -s res://tests/field_ui_test.gd
+godot --headless --fixed-fps 60 -s res://tests/save_slots_test.gd
 godot --headless -s res://tests/migration_test.gd
 godot --headless -s res://tests/march_test.gd
 godot --headless --fixed-fps 60 -s res://tests/strategy_test.gd
@@ -217,7 +233,7 @@ The war test simulates four 30-day campaigns. Append `-- --long` to run 24. The 
 
 The intervention test checks how casualties, retreats and victories change the war. The field combat test covers allied turns, objectives and both sides of clashes and sieges. The field campaign test checks rewards, injuries, midnight payroll and archived 0.5 saves when available. The field UI test clicks through attacks, ambushes, side selection, pursuit, reloads and battles that end before arrival.
 
-The migration test creates sample saves, continues unfinished battles and checks that malformed saves leave the running campaign intact. It also reads historical fixtures if present. Append `-- --generated-only` to skip those files.
+The save slot test checks all six slots, overwrite confirmation, cancellation, autosaving, battle restarts and recovery from unreadable saves. The migration test creates sample saves, continues unfinished battles and checks that malformed saves leave the running campaign intact. It also reads historical fixtures if present. Append `-- --generated-only` to skip those files.
 
 The balance runs simulate 240 battles and 48 campaigns. The UI test uses a separate save and sends clicks to the regions drawn by the live game.
 

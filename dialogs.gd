@@ -1,6 +1,7 @@
 extends "res://canvas.gd"
 
 const Briefing = preload("res://briefing.gd")
+const SavePanel = preload("res://save_panel.gd")
 const WarRoom = preload("res://war_room.gd")
 
 func _draw():
@@ -18,6 +19,7 @@ func _draw():
 			"log": _log()
 			"report","ending": _result()
 			"menu": _menu()
+			"save_game","load_game","save_confirm","load_confirm": SavePanel.render(self)
 			"help": _help()
 			"confirm","retreat","corrupt": _confirm()
 	if ui.transition>0:
@@ -193,6 +195,7 @@ func _fire():
 		var pos := Vector2(878+sin(i*12+clock*1.8)*23-27*t,350-148*t)
 		draw_circle(pos,1.7,Color(1,0.68,0.2,1.0-t))
 	if event:
+		button(Rect2(985,135,187,50),"load_game","Load game","book")
 		tx("BY THE FIRE",440,449,15,GOLD,small)
 		tx(g.event.title,439,498,35,PALE,title,701)
 		para(g.event.desc,440,542,713,20,TEXT)
@@ -269,13 +272,11 @@ func _result():
 		para(note,422,270,750,21)
 		tx("Day %d    ·    %d renown    ·    %d %s    ·    %d fallen"%[g.day,g.fame,g.roster.size(),"survivor" if g.roster.size()==1 else "survivors",g.fallen.size()],422,376,22,GOLD,strong)
 		draw_texture_rect(CAMP,Rect2(422,405,757,240),false)
+		button(Rect2(422,690,125,60),"quit","Quit")
+		button(Rect2(560,690,202,60),"load_game","Load game","book",not win)
+		button(Rect2(775,690,191 if win else 403,60),"confirm","New campaign")
 		if win:
-			button(Rect2(423,690,150,60),"quit","Quit")
-			button(Rect2(588,690,234,60),"confirm","New campaign")
-			button(Rect2(837,690,342,60),"continue_company","Keep playing","armor",true,true,"Keep the company, equip your spoils and hunt for missing relics.")
-		else:
-			button(Rect2(422,690,244,60),"quit","Quit")
-			button(Rect2(686,690,492,60),"new","New campaign","fame",true)
+			button(Rect2(979,690,199,60),"continue_company","Keep playing","armor",true,true,"Keep the company, equip your spoils and hunt for missing relics.")
 		return
 	para(ui.report_text,422,257,749,18,TEXT,body,1.22)
 	tx("AFTER %d %s"%[ui.last_round,"ROUND" if ui.last_round==1 else "ROUNDS"],422,362,15,GOLD,small)
@@ -289,7 +290,12 @@ func _result():
 			if m.id==u.party_id: label = "%d / %d health"%[m.hp,m.max_hp] if u.alive else "Scarred"
 		tx(label,674,y,19,MINT if u.alive else CORAL,strong)
 		tx("%d enemies slain"%u.kills if u.kills!=1 else "1 enemy slain",970,y,18,TEXT,strong,201,R)
-	button(Rect2(421,693,757,58),"accept","Continue","arrow",true)
+	button(Rect2(421,693,227,58),"load_game","Load game","book")
+	if not win and ui.saves.can_retry:
+		button(Rect2(661,693,245,58),"retry_battle","Retry battle","battle",false,true,"Return to deployment before the first turn.")
+		button(Rect2(919,693,259,58),"accept","Continue","arrow",true)
+	else:
+		button(Rect2(661,693,517,58),"accept","Continue","arrow",true)
 
 func _victory_report():
 	_box(Rect2(162,73,1276,754),false)
@@ -322,12 +328,13 @@ func _victory_report():
 	line(748,108,748,698,EDGE)
 	_spoils()
 	rule(205,716,1190,true)
+	button(Rect2(205,742,228,55),"load_game","Load game","book")
 	if g.status=="active":
-		button(Rect2(205,742,514,55),"accept","Continue","arrow",true)
+		button(Rect2(447,742,272,55),"accept","Continue","arrow",true)
 		var tip := "Resolve the pending event, then inspect your spoils." if g.event else "Inspect the new gear in your inventory."
 		button(Rect2(778,742,617,55),"spoils","Open inventory","shop",false,true,tip)
 	else:
-		button(Rect2(205,742,1190,55),"accept","Continue","arrow",true)
+		button(Rect2(447,742,948,55),"accept","Continue","arrow",true)
 
 func _spoils():
 	# Keep the chest in view as a fourth reward shortens the banner.
@@ -394,13 +401,23 @@ func _loot_row(r:Rect2,item:Dictionary,phase:float,bonus:bool):
 		para(item.desc,x,y+58,width,15,Color(MUTED,phase),body,1.15)
 
 func _menu():
-	_box(Rect2(545,129,510,642))
-	draw_texture_rect(WOLF,Rect2(762,163,76,76),false)
-	tx("IRONBOUND",568,285,35,PALE,title,464,C)
-	tx("Day %d   ·   %s"%( [g.day,Campaign.Strategy.here(g)] ),567,324,19,GOLD,strong,466,C)
-	for i in 6:
-		button(Rect2(596,354+i*60,408,47),["back","help","log","full","confirm","quit"][i],["Resume","How to play","Battle log" if ui.in_battle else "Chronicle","Toggle fullscreen","New campaign","Quit"][i],"",i==0)
-	tx("Your progress is saved automatically.",583,736,16,MUTED,body,434,C)
+	var retry:bool = ui.in_battle and ui.saves.can_retry
+	var y := 67 if retry else 98
+	_box(Rect2(504,y,592,900-2*y))
+	draw_texture_rect(WOLF,Rect2(763,y+31,74,74),false)
+	tx("IRONBOUND",568,y+150,35,PALE,title,464,C)
+	tx("Day %d   ·   %s"%[g.day,Campaign.Strategy.here(g)],567,y+186,19,GOLD,strong,466,C)
+	button(Rect2(554,y+211,492,54),"back","Resume","",true)
+	button(Rect2(554,y+279,239,52),"save_game","Save game","quill",false,not (ui.in_battle and f.result),"Choose a manual save slot  [Shift + S]")
+	button(Rect2(807,y+279,239,52),"load_game","Load game","book",false,true,"Return to an earlier save  [Shift + L]")
+	var top := y+345
+	if retry:
+		button(Rect2(554,top,492,49),"retry_battle","Retry battle","battle",false,true,"Return to deployment before the first turn.")
+		top += 62
+	for i in 5:
+		button(Rect2(554,top+i*58,492,46),["help","log","full","confirm","quit"][i],["How to play","Battle log" if ui.in_battle else "Chronicle","Toggle fullscreen","New campaign","Quit"][i])
+	var persistent := OS.is_userfs_persistent()
+	tx("Autosaving is on. Manual saves are kept separately." if persistent else "Storage unavailable. Saves may only last this session.",529,900-y-35,17,MUTED if persistent else CORAL,body,542,C)
 
 func _help():
 	_box(Rect2(310,91,980,718))
@@ -411,7 +428,7 @@ func _help():
 		["move","On the road","Click land to march or a banner to meet a party. Right-click to halt. Space pauses time. Drag to pan, scroll to zoom. F finds your company. G opens the war room."],
 		["shop","Gear and talents","Press I to equip loot. Click a portrait to choose a memory and train. Learn core talents to unlock disciplines. Hits in victories build weapon mastery."],
 		["battle","Join a battle","Click a party to attack it. Open Battles to join either side of a clash or siege. Travel takes time. You confirm the battle once in reach."],
-		["book","Chronicle and saves","Open the book for events and reputation. Every move is saved, even in battle. Press Esc for the menu, H for help, M for sound and F11 for fullscreen."]]
+		["book","Save and load","Open the menu to save (Shift + S) or load (Shift + L). Battle start lets you try again after a loss. Autosaves never replace your six manual saves."]]
 	if g.status=="active" and g._wins[5]>0:
 		guide[0] = ["fame","The free valley","You freed the prisoners. Keep taking contracts for each town’s two relics. Harder fights and kept oaths improve your chances."]
 	if ui.in_battle:
@@ -434,7 +451,7 @@ func _confirm():
 	var corrupt:bool = ui.modal=="corrupt"
 	_box(Rect2(461,283,678,334),false)
 	tx("Retreat?" if flee else ("Cannot load save" if corrupt else "New campaign?"),509,356,33,PALE,title)
-	var msg := "Starting over will erase the Grey Wolves’ current campaign."
+	var msg := "Starting over replaces your current autosave. Your manual saves will stay intact."
 	if flee:
 		var penalty:int = 7+g.current_oath().penalty
 		msg = "Your wounds remain. You lose %d morale, spend a day’s wages and rations, and forfeit the reward."%penalty
@@ -444,9 +461,14 @@ func _confirm():
 			if f.operation.enemy_faction>=0:
 				var enemy:String = Campaign.Field.faction(f.operation.enemy_faction)
 				if g.reputation[enemy]>0: msg += " Lose 1 standing with "+enemy+"."
-	if corrupt: msg = "Your save may be damaged. Quit to keep the file, or start a new campaign to replace it."
+	if corrupt:
+		para("The autosave could not be read. Load another save, quit to keep the file or start a new campaign to replace it.",511,408,578,20)
+		button(Rect2(509,515,130,61),"quit","Quit")
+		button(Rect2(650,515,199,61),"new","New campaign")
+		button(Rect2(860,515,227,61),"load_game","Load game","book",true)
+		return
 	para(msg,511,408,578,20)
-	button(Rect2(509,515,261,61),"quit" if corrupt else "back","Quit" if corrupt else "Cancel")
+	button(Rect2(509,515,261,61),"back","Cancel")
 	button(Rect2(795,515,292,61),"flee" if flee else "new","Retreat" if flee else "New campaign","",true)
 
 func _oath():

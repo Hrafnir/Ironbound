@@ -1,5 +1,7 @@
 extends "res://canvas.gd"
 
+const WarRoom = preload("res://war_room.gd")
+
 func _draw():
 	begin()
 	if ui.modal and ui.modal!="inventory":
@@ -7,6 +9,7 @@ func _draw():
 		match ui.modal:
 			"inspect": _inspect_kit()
 			"hero": _hero()
+			"war": WarRoom.render(self)
 			"oath": _oath()
 			"recruit": _market()
 			"camp","event": _fire()
@@ -400,7 +403,7 @@ func _help():
 	rule(356,184,888,true)
 	var guide := [
 		["fame","Free the prisoners","Earn 60 renown to face the Jarl at Wolfscar. Your first victory at each site earns extra renown. Start with Bridge Watch in Stoneford."],
-		["move","On the road","Switch provinces above the map. Visit posts to make up to three pacts. Each day costs wages and food. At zero morale, the company disbands."],
+		["move","On the road","Click land to march or a banner to meet a party. Right-click to halt. Space pauses time. Drag to pan, scroll to zoom. F finds your company. G opens the war room."],
 		["shop","Gear and talents","Press I to equip loot. Click a portrait to choose a memory and train. Learn core talents to unlock disciplines. Hits in victories build weapon mastery."],
 		["hp","Scars last","Rest in camp to heal. Armor is repaired after battle. The first time a mercenary falls, a scar reduces their maximum health by 4. The next fall is fatal."],
 		["book","Chronicle and saves","Open the book for events and reputation. Every move is saved, even in battle. Press Esc for the menu, H for help, M for sound and F11 for fullscreen."]]

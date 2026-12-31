@@ -1,0 +1,676 @@
+extends RefCounted
+## A clockwork campaign independent of the player, the frame rate and Godot's
+## global random stream. All state, including next waypoints, survives a save.
+const Geo = preload("res://geography.gd")
+const FACTIONS := ["The Crown","The Commons","The Church"]
+const NAMES := ["Stoneford","Iron Crag","Brookstead","Grey Abbey","Brinehaven","Wolfscar",
+	"Crow Tower","Pinefall","Ember Vein","Shield Hill","The Narrows",
+	"Lantern Rock","White Pools","Kestrel Quay","Reedwick","Saint’s Rest"]
+const ORIGINS := [0,0,1,2,1,0,0,1,0,0,2,1,1,1,1,2]
+const REFUGE := [6,14,15]
+const MODULUS := 2147483647
+const SPEED := {"army":29.0,"mercenary":39.0,"caravan":25.0,"bandit":36.0}
+const OBJECTIVES := {"assault":"Besiege", "relief":"Defend", "patrol":"Patrol near",
+	"muster":"Recruit at", "claim":"Occupy", "raid":"Plunder", "escort":"Guard",
+	"collect":"Buy provisions at", "deliver":"Deliver supplies to"}
+# Initial orders only. The first column of each faction is already campaigning
+# and its reserve is somewhere else on the map. No outcome is scripted.
+# Type, name, allegiance, strength, starting point, target, order, road fraction.
+const COLUMNS := [
+	["army","King’s Lances",0,90,1,2,"assault",0.73],
+	["army","Stoneford Guard",0,57,0,3,"assault",0.17],
+	["army","Freemen’s Host",1,82,4,0,"assault",0.39],
+	["army","Salt Coast Levy",1,52,11,4,"patrol",0.19],
+	["army","Order of the Thorn",2,87,3,1,"assault",0.61],
+	["army","Abbey Wardens",2,49,15,3,"patrol",0.26],
+	["mercenary","Red Kites",0,43,0,9,"patrol",0.24],
+	["mercenary","The Ashen Oars",1,38,13,12,"escort",0.31],
+	["mercenary","Vesper Company",2,48,10,3,"patrol",0.46],
+	["mercenary","Blackthorn Riders",1,41,2,7,"patrol",0.21],
+	["caravan","Royal Grain Train",0,18,8,0,"deliver",0.71],
+	["caravan","Brinehaven Factors",1,15,4,13,"collect",0.52],
+	["caravan","Pilgrims’ Carts",2,12,3,15,"collect",0.28],
+	["bandit","The Ragged Sons",-1,31,0,8,"raid",0.13],
+	["bandit","Mire Knives",-1,25,14,11,"raid",0.47],
+	["bandit","Gallows Men",-1,34,10,5,"raid",0.33],
+	["bandit","Pine Reavers",-1,27,7,6,"raid",0.51],
+]
+
+static func fresh(seed_value:int) -> Dictionary:
+	var w := {"hour":0,"rng":posmod(seed_value,MODULUS-1)+1,"freed":false,
+		"owners":ORIGINS.duplicate(),"garrison":[48,29,21,45,38,67],
+		"stock":[26,19,14,30,28,32],"treasury":[92,76,82],"truce":[0,0,0,0,0,0],
+		"parties":[],"sieges":[{},{},{},{},{},{}],"news":[],
+		"captures":0,"battles":0,"deliveries":0,"robberies":0}
+	for row in COLUMNS:
+		var p := {"id":w.parties.size()+1,"kind":row[0],"name":row[1],"faction":row[2],
+			"strength":row[3],"home":row[4],"pos":Geo.PLACES[row[4]],"target":row[5],
+			"route":PackedVector2Array(),"action":"","goal":"","wait":0,"fight":0,"enemy":-1,
+			"next_order":0,"contract":64+_roll(w,48),"cargo":row[6]=="deliver","hunt":-1}
+		_order(p,row[5],row[6])
+		var length := 0.0
+		var last:Vector2 = p.pos
+		for point in p.route:
+			length += last.distance_to(point)
+			last = point
+		_walk(p,length*row[7])
+		w.parties.append(p)
+	_news(w,"The Freemen’s Host is marching on Stoneford.")
+	_news(w,"The Church sends the Order of the Thorn against Iron Crag.")
+	_news(w,"The King’s Lances approach Brookstead. The village calls for aid.")
+	return w
+
+static func _roll(w:Dictionary, limit:int) -> int:
+	w.rng = (w.rng*48271)%MODULUS
+	return w.rng%limit
+
+static func _news(w:Dictionary, text:String):
+	w.news.push_front("Day %d · %02d:00   %s" % [1+w.hour/24,w.hour%24,text])
+	if w.news.size()>30: w.news.pop_back()
+
+static func party(w:Dictionary, id:int) -> Dictionary:
+	return w.parties[id-1] if id>0 and id<=w.parties.size() else {}
+
+static func _order(p:Dictionary, site:int, action:String):
+	p.action = action
+	p.target = site
+	p.goal = OBJECTIVES[action]+" "+NAMES[site]
+	p.hunt = -1
+	p.wait = 0
+	p.route = Geo.path(p.pos,Geo.PLACES[site])
+
+static func _walk(p:Dictionary, distance:float):
+	var path:PackedVector2Array = p.route
+	var next := 0
+	while next<path.size():
+		var point := path[next]
+		var length:float = p.pos.distance_to(point)
+		if length>distance:
+			p.pos = p.pos.move_toward(point,distance)
+			break
+		p.pos = point
+		distance -= length
+		next += 1
+	if next: p.route = path.slice(next)
+
+static func _closest(w:Dictionary, pos:Vector2, faction:int, cities:bool) -> int:
+	var nearest := -1
+	var distance := INF
+	for i in range(0 if cities else 6,6 if cities else 16):
+		if faction!=-1 and w.owners[i]!=faction: continue
+		var d := pos.distance_squared_to(Geo.PLACES[i])
+		if d<distance:
+			nearest = i
+			distance = d
+	return nearest
+
+static func _base(w:Dictionary, p:Dictionary) -> int:
+	var site := _closest(w,p.pos,p.faction,true)
+	if site==-1: site = _closest(w,p.pos,p.faction,false)
+	return REFUGE[p.faction] if site==-1 else site
+
+static func _owned(w:Dictionary, faction:int) -> int:
+	var count := 0
+	for i in 6:
+		if w.owners[i]==faction: count += 1
+	return count
+
+# Merchant guilds, parishes and overseas patrons keep an exiled army in play.
+# Holdings pay taxes, but retaining many garrisons consumes those extra taxes.
+static func _accounts(w:Dictionary):
+	for faction in 3:
+		var towns := _owned(w,faction)
+		var estates:int = w.owners.count(faction)-towns
+		var income:int = 10 + 3*towns + 2*estates + (20 if towns==0 else 0)
+		w.treasury[faction] = mini(350,w.treasury[faction]+income)
+	for i in 6:
+		var owner:int = w.owners[i]
+		var besieged:bool = not w.sieges[i].is_empty()
+		if not besieged:
+			w.stock[i] = mini(60,w.stock[i]+2)
+		var upkeep:int = 1+w.garrison[i]/25
+		w.stock[i] = maxi(0,w.stock[i]-upkeep)
+		if w.stock[i]<=0:
+			w.garrison[i] = maxi(1,w.garrison[i]-3)
+		elif not besieged and w.garrison[i]<55 and w.treasury[owner]>=4:
+			w.treasury[owner] -= 4
+			w.garrison[i] += 3
+
+static func _enlist(w:Dictionary, p:Dictionary, routed:bool):
+	var faction:int = p.faction
+	if faction<0:
+		p.strength = 18+_roll(w,18)
+		return
+	var towns := _owned(w,faction)
+	var cost:int = mini(w.treasury[faction],34 if p.kind=="army" else 12)
+	w.treasury[faction] -= cost
+	match p.kind:
+		"army":
+			var muster := 24+cost+_roll(w,15)+maxi(0,2-towns)*13
+			p.strength = mini(103,muster+(0 if routed else p.strength/2))
+		"mercenary": p.strength = 24+cost+_roll(w,15)
+		"caravan": p.strength = 8+cost/2+_roll(w,6)
+
+# A fixed party ID follows its captain even while the company is dispersed.
+# Parties of zero strength reappear only after their muster timer expires.
+static func scatter(w:Dictionary,id:int,hours:int=36) -> void:
+	var p := party(w,id)
+	if p.is_empty(): return
+	var enemy := party(w,p.enemy)
+	if not enemy.is_empty() and enemy.enemy==id:
+		enemy.enemy = -1
+		enemy.fight = 0
+		enemy.wait = 2
+	p.fight = 0
+	p.enemy = -1
+	p.strength = 0
+	p.hunt = -1
+	p.wait = clampi(hours,1,720)
+	p.goal = "Regrouping"
+	p.route = PackedVector2Array()
+	p.cargo = false
+	for i in 6:
+		if w.sieges[i].get("leader",-1)==id:
+			w.sieges[i] = {}
+			_news(w,"The siege of %s has been broken."%NAMES[i])
+
+static func _reform(w:Dictionary,p:Dictionary):
+	var site := _base(w,p) if p.faction>=0 else 6+_roll(w,10)
+	if p.faction>=0 and _owned(w,p.faction)==0 and w.owners[site]!=p.faction:
+		w.owners[site] = p.faction
+		_news(w,"%s rallies at %s."%[FACTIONS[p.faction],NAMES[site]])
+	p.home = site
+	p.pos = Geo.PLACES[site]
+	_enlist(w,p,true)
+	_plan(w,p)
+
+static func _bid(w:Dictionary,p:Dictionary):
+	if w.hour<p.contract: return
+	var winner:int = p.faction
+	var highest := -1
+	for i in 3:
+		var demand := 16*maxi(0,2-_owned(w,i))
+		for town in 6:
+			if w.owners[town]==i and w.sieges[town]: demand += 11
+		var bid := mini(w.treasury[i],24)+demand+_roll(w,45)
+		if bid>highest:
+			winner = i
+			highest = bid
+	w.treasury[winner] = maxi(0,w.treasury[winner]-16)
+	p.contract = w.hour+60+_roll(w,60)
+	if p.faction!=winner:
+		p.faction = winner
+		_news(w,"%s signed with %s."%[p.name,FACTIONS[winner].replace("The ","the ")])
+
+static func _trade(w:Dictionary,p:Dictionary):
+	var destination := _base(w,p)
+	if p.cargo and destination<6:
+		# Deliver to the neediest town rather than always returning to the same quay.
+		var best := INF
+		for i in 6:
+			if w.owners[i]!=p.faction: continue
+			var score:float = w.stock[i]+p.pos.distance_to(Geo.PLACES[i])*0.02+_roll(w,12)
+			if w.sieges[i]: score -= 27
+			if score<best:
+				best = score
+				destination = i
+		_order(p,destination,"deliver")
+	else:
+		# Even exiled factions can sell goods to a local estate.
+		var best := INF
+		for i in range(6,16):
+			if p.pos.distance_to(Geo.PLACES[i])<80: continue
+			var score:float = p.pos.distance_to(Geo.PLACES[i])+_roll(w,950)
+			if w.owners[i]==p.faction: score -= 350
+			if score<best:
+				best = score
+				destination = i
+		_order(p,destination,"deliver" if p.cargo else "collect")
+
+static func _relief(w:Dictionary,p:Dictionary) -> int:
+	var nearest := -1
+	var distance := 1550.0
+	for i in 6:
+		if w.owners[i]!=p.faction or not w.sieges[i]: continue
+		var d:float = p.pos.distance_to(Geo.PLACES[i])
+		if d>=distance: continue
+		var sent := 0
+		for q in w.parties:
+			if q.strength>0 and q.faction==p.faction and q.action=="relief" and q.target==i and q.id!=p.id:
+				sent += q.strength
+		if sent<w.sieges[i].strength:
+			nearest = i
+			distance = d
+	return nearest
+
+static func _objective(w:Dictionary,p:Dictionary):
+	var best := INF
+	var destination := -1
+	var towns := _owned(w,p.faction)
+	for i in 6:
+		if w.owners[i]==p.faction or w.truce[i]>w.hour: continue
+		var cost:float = p.pos.distance_to(Geo.PLACES[i])*0.034+w.garrison[i]*0.75+_roll(w,34)
+		if ORIGINS[i]==p.faction: cost -= 29
+		if _owned(w,w.owners[i])>=3: cost -= 18
+		if i==5 and not w.freed: cost += 42
+		if w.sieges[i]:
+			cost += -25 if w.sieges[i].faction==p.faction else 30
+		for q in w.parties:
+			if q.id!=p.id and q.strength and q.faction==p.faction and q.target==i and q.action=="assault":
+				cost += 32
+		if cost<best:
+			best = cost
+			destination = i
+	if destination>=0 and (towns==0 or p.kind=="army" or best<85):
+		_order(p,destination,"assault")
+	else:
+		_patrol(w,p)
+
+static func _patrol(w:Dictionary,p:Dictionary):
+	var best := INF
+	var destination:int = p.home
+	for i in range(6,16):
+		var d:float = p.pos.distance_to(Geo.PLACES[i])
+		if d<100: continue
+		var score:float = d+_roll(w,1100)
+		if p.faction!=-1 and ORIGINS[i]==p.faction and w.owners[i]!=p.faction: score -= 330
+		for q in w.parties:
+			if q.target==i and q.kind==p.kind and q.id!=p.id: score += 550
+		if score<best:
+			best = score
+			destination = i
+	if p.kind=="bandit":
+		_order(p,destination,"raid")
+	elif w.owners[destination]==p.faction:
+		_order(p,destination,"patrol")
+	else:
+		_order(p,destination,"claim")
+
+static func _plan(w:Dictionary,p:Dictionary):
+	p.next_order = w.hour+8
+	if p.kind=="caravan":
+		_trade(w,p)
+		return
+	if p.kind=="bandit":
+		_patrol(w,p)
+		return
+	if p.kind=="mercenary": _bid(w,p)
+	if p.strength<(39 if p.kind=="army" else 22):
+		_order(p,_base(w,p),"muster")
+		return
+	var site := _relief(w,p)
+	if site>=0:
+		_order(p,site,"relief")
+		return
+	if _owned(w,p.faction)>0:
+		if p.kind=="mercenary":
+			var roll := _roll(w,100)
+			if roll<28:
+				for q in w.parties:
+					if q.kind=="caravan" and q.faction==p.faction and q.strength>0:
+						_order(p,q.target,"escort")
+						return
+			if roll<76:
+				_patrol(w,p)
+				return
+		elif p.id%2==0 and _roll(w,100)<45:
+			_patrol(w,p)
+			return
+	_objective(w,p)
+
+static func dispatch(w:Dictionary,id:int,site:int) -> bool:
+	var p := party(w,id)
+	if not p or site<0 or site>=16 or p.kind not in ["army","mercenary"] or p.strength<=0 or p.fight:
+		return false
+	for i in 6:
+		if i!=site and w.sieges[i].get("leader",-1)==id:
+			w.sieges[i] = {}
+			_news(w,"%s abandoned the siege of %s."%[p.name,NAMES[i]])
+	var own:bool = w.owners[site]==p.faction
+	var action := "relief" if own else "assault"
+	if site>=6: action = "patrol" if own else "claim"
+	_order(p,site,action)
+	p.next_order = w.hour+72
+	return true
+
+static func _arrive(w:Dictionary,p:Dictionary):
+	var site:int = p.target
+	var owner:int = w.owners[site]
+	var faction:int = p.faction
+	match p.action:
+		"assault":
+			if site<6 and faction!=owner and w.truce[site]<=w.hour:
+				p.goal = "Besieging "+NAMES[site]
+				return
+		"collect":
+			p.cargo = true
+			w.treasury[owner] = mini(350,w.treasury[owner]+5)
+		"deliver":
+			if owner!=faction:
+				_trade(w,p)
+				return
+			p.cargo = false
+			w.deliveries += 1
+			w.treasury[owner] = mini(350,w.treasury[owner]+25)
+			if site<6:
+				w.stock[site] = mini(60,w.stock[site]+18)
+				w.garrison[site] = mini(120,w.garrison[site]+8)
+				_news(w,"%s resupplied %s."%[p.name,NAMES[site]])
+		"raid":
+			w.treasury[owner] = maxi(0,w.treasury[owner]-7)
+			if site<6: w.stock[site] = maxi(0,w.stock[site]-6)
+			p.strength = mini(46,p.strength+4)
+		"claim":
+			if site>=6 and owner!=faction:
+				w.owners[site] = faction
+				w.treasury[faction] = mini(350,w.treasury[faction]+8)
+				_news(w,"%s took %s for %s."%[p.name,NAMES[site],FACTIONS[faction].replace("The ","the ")])
+		"muster":
+			if faction==owner or _owned(w,faction)==0:
+				_enlist(w,p,false)
+		"relief","patrol":
+			if site<6 and owner==faction and p.strength>33:
+				w.garrison[site] = mini(120,w.garrison[site]+7)
+				p.strength -= 7
+	p.wait = 3+_roll(w,5)
+	p.goal = "Resting at "+NAMES[site]
+
+# A hunter follows the quarry along legal roads, never across an inlet. The
+# original order is resumed when the target disperses or moves out of range.
+static func _pursue(w:Dictionary,p:Dictionary):
+	var bandit:bool = p.kind=="bandit"
+	if not bandit and p.kind!="mercenary": return
+	if p.action in ["relief","muster","assault"]: return
+	var range_px := 620.0 if bandit else 410.0
+	var prey := {}
+	for q in w.parties:
+		if not q.strength or q.fight: continue
+		if (bandit and q.kind!="caravan") or (not bandit and q.kind!="bandit"): continue
+		var d:float = p.pos.distance_to(q.pos)
+		if d<range_px and p.strength*1.25>q.strength:
+			prey = q
+			range_px = d
+	if prey:
+		p.hunt = prey.id
+		p.goal = ("Ambush " if bandit else "Hunt ")+prey.name
+		p.route = Geo.path(p.pos,prey.pos)
+	elif p.hunt!=-1:
+		_order(p,p.target,p.action)
+
+static func _advance(w:Dictionary,p:Dictionary):
+	if p.fight: return
+	if p.wait:
+		p.wait -= 1
+		if p.wait==0:
+			if p.strength==0: _reform(w,p)
+			else: _plan(w,p)
+		return
+	if p.action in ["assault","relief"] and p.pos.distance_to(Geo.PLACES[p.target])<1.0:
+		_arrive(w,p)
+		return
+	if (w.hour+p.id)%4==0:
+		if p.next_order<=w.hour and p.kind in ["army","mercenary"] and p.action not in ["relief","muster"]:
+			var relief := _relief(w,p)
+			if relief>=0 and (p.id%2==0 or p.action!="assault"):
+				_order(p,relief,"relief")
+		_pursue(w,p)
+	_walk(p,SPEED[p.kind]*Geo.speed(p.pos))
+	if p.route.is_empty():
+		if p.hunt!=-1:
+			_pursue(w,p)
+		elif p.pos.distance_to(Geo.PLACES[p.target])<1.0:
+			_arrive(w,p)
+		else:
+			p.route = Geo.path(p.pos,Geo.PLACES[p.target])
+
+static func _hostile(p:Dictionary,q:Dictionary) -> bool:
+	if p.faction==q.faction: return false
+	if p.kind=="caravan" or q.kind=="caravan": return p.kind=="bandit" or q.kind=="bandit"
+	return true
+
+static func _contacts(w:Dictionary):
+	for p in w.parties:
+		if p.fight or not p.strength: continue
+		var other := {}
+		var nearest := 79.0
+		for q in w.parties:
+			if q.id<=p.id or q.fight or not q.strength or not _hostile(p,q): continue
+			var d:float = q.pos.distance_to(p.pos)
+			if d<nearest:
+				nearest = d
+				other = q
+		if not other: continue
+		p.enemy = other.id
+		other.enemy = p.id
+		p.fight = 4+_roll(w,4)
+		other.fight = p.fight
+		var town := _closest(w,p.pos,-1,true)
+		var post := _closest(w,p.pos,-1,false)
+		if p.pos.distance_to(Geo.PLACES[post])<p.pos.distance_to(Geo.PLACES[town]): town = post
+		_news(w,"%s and %s clash near %s."%[p.name,other.name,NAMES[town]])
+
+static func _force(w:Dictionary,p:Dictionary) -> int:
+	var total:int = p.strength
+	if p.faction>=0:
+		for q in w.parties:
+			if q.id==p.id or q.faction!=p.faction or q.fight or q.kind=="caravan": continue
+			if q.pos.distance_to(p.pos)<158.0: total += q.strength/3
+		for i in 6:
+			if w.owners[i]==p.faction and p.pos.distance_to(Geo.PLACES[i])<125:
+				total += w.garrison[i]/3
+				break
+	return total*(73+_roll(w,56))
+
+static func _resolve(w:Dictionary,winner:Dictionary,loser:Dictionary):
+	w.battles += 1
+	winner.enemy = -1
+	winner.fight = 0
+	loser.enemy = -1
+	loser.fight = 0
+	var loss:int = maxi(1,loser.strength*(24+_roll(w,24))/100)
+	winner.strength = maxi(4,winner.strength-loss)
+	var verb := "routed"
+	if loser.kind=="caravan":
+		verb = "plundered"
+		w.robberies += 1
+		winner.strength = mini(50,winner.strength+9)
+		w.treasury[loser.faction] = maxi(0,w.treasury[loser.faction]-12)
+	elif loser.kind=="bandit":
+		verb = "scattered"
+		w.treasury[winner.faction] = mini(350,w.treasury[winner.faction]+10)
+	_news(w,"%s %s %s."%[winner.name,verb,loser.name])
+	var recovery := 15+_roll(w,25)
+	if loser.kind=="army":
+		recovery += 6*_owned(w,loser.faction)
+	scatter(w,loser.id,recovery)
+	if winner.hunt!=-1: _order(winner,winner.target,winner.action)
+
+static func _battles(w:Dictionary):
+	for p in w.parties:
+		if not p.fight or p.id>p.enemy: continue
+		var q := party(w,p.enemy)
+		p.fight -= 1
+		q.fight -= 1
+		if p.fight==0:
+			if _force(w,p)>=_force(w,q): _resolve(w,p,q)
+			else: _resolve(w,q,p)
+
+static func _capture(w:Dictionary,i:int,p:Dictionary):
+	w.sieges[i] = {}
+	w.truce[i] = w.hour+30
+	p.wait = 8
+	if i==5 and not w.freed:
+		# The outer wall can fall, but only the player can free the prisoners.
+		w.garrison[i] = 37
+		w.stock[i] = 18
+		w.truce[i] = w.hour+72
+		p.strength = maxi(5,p.strength-17)
+		p.goal = "Withdrawing from Wolfscar"
+		_news(w,"The Jarl held Wolfscar’s inner keep. %s withdrew."%p.name)
+		return
+	var old:int = w.owners[i]
+	w.captures += 1
+	w.owners[i] = p.faction
+	w.garrison[i] = clampi(p.strength/3,12,35)
+	p.strength = maxi(4,p.strength-w.garrison[i])
+	p.goal = "Occupying "+NAMES[i]
+	w.stock[i] = 11
+	w.treasury[old] = maxi(0,w.treasury[old]-15)
+	w.treasury[p.faction] = mini(350,w.treasury[p.faction]+15)
+	_news(w,"%s captured %s from %s."%[FACTIONS[p.faction],NAMES[i],FACTIONS[old].replace("The ","the ")])
+
+static func _siege(w:Dictionary,i:int):
+	var siege:Dictionary = w.sieges[i]
+	var leader := {}
+	var allies := 0
+	for p in w.parties:
+		if p.target!=i or p.action!="assault" or p.faction==w.owners[i] or p.wait: continue
+		if p.strength<=0 or p.pos.distance_to(Geo.PLACES[i])>5: continue
+		if p.id==siege.get("leader",-1) or not leader:
+			leader = p
+	if not leader or w.truce[i]>w.hour:
+		if siege:
+			_news(w,"The siege of %s has been lifted."%NAMES[i])
+			w.sieges[i] = {}
+		return
+	if not siege or siege.faction!=leader.faction:
+		siege = {"faction":leader.faction,"leader":leader.id,"strength":leader.strength,"progress":1}
+		w.sieges[i] = siege
+		_news(w,"%s laid siege to %s."%[leader.name,NAMES[i]])
+	siege.leader = leader.id
+	siege.strength = leader.strength
+	if leader.fight: return
+	if leader.strength<14:
+		_order(leader,_base(w,leader),"muster")
+		w.sieges[i] = {}
+		_news(w,"%s abandoned the siege of %s."%[leader.name,NAMES[i]])
+		return
+	for q in w.parties:
+		if q.id==leader.id or q.faction!=leader.faction or q.fight or q.kind=="caravan": continue
+		if q.pos.distance_to(leader.pos)<145: allies += q.strength/2
+	var power:int = leader.strength+allies
+	var defense:int = w.garrison[i]
+	var advance := clampi(3+(power-defense)/17,1,8)
+	if w.stock[i]==0: advance += 2
+	siege.progress += advance
+	if w.hour%2==0:
+		w.garrison[i] = maxi(0,defense-maxi(1,power/32))
+		w.stock[i] = maxi(0,w.stock[i]-1)
+	if w.hour%3==0:
+		leader.strength = maxi(1,leader.strength-maxi(1,defense/16))
+		siege.strength = leader.strength
+	if siege.progress>=100 or (w.garrison[i]==0 and siege.progress>=40):
+		_capture(w,i,leader)
+
+## Public action for contracts, humanitarian aid and rival companies.
+static func support(w:Dictionary,site:int,faction:int,amount:int) -> String:
+	if site<0 or site>=16 or faction<0 or faction>=3 or amount<=0: return ""
+	amount = mini(amount,120)
+	var text := ""
+	if site>=6:
+		var nearest := {}
+		var range_px := INF
+		for p in w.parties:
+			if p.faction!=faction or not p.strength or p.kind=="caravan": continue
+			var d:float = p.pos.distance_to(Geo.PLACES[site])
+			if d<range_px:
+				nearest = p
+				range_px = d
+		w.treasury[faction] = mini(350,w.treasury[faction]+amount)
+		if nearest:
+			var gain := mini(amount,120-nearest.strength)
+			nearest.strength += gain
+			for siege in w.sieges:
+				if siege.get("leader",-1)==nearest.id: siege.strength = nearest.strength
+			text = "%s sends supplies to %s (+%d strength)." % [NAMES[site],nearest.name,gain]
+		else: text = "%s funded %s."%[NAMES[site],FACTIONS[faction].replace("The ","the ")]
+	elif w.owners[site]==faction:
+		var gain := mini(amount,120-w.garrison[site])
+		w.garrison[site] += gain
+		w.stock[site] = mini(60,w.stock[site]+amount)
+		if w.sieges[site]:
+			w.sieges[site].progress = maxi(1,w.sieges[site].progress-amount)
+		text = "%s reinforced (+%d garrison)."%[NAMES[site],gain]
+	elif w.sieges[site].get("faction",-1)==faction:
+		var siege:Dictionary = w.sieges[site]
+		var leader := party(w,siege.leader)
+		leader.strength = mini(120,leader.strength+amount)
+		siege.strength = leader.strength
+		siege.progress = mini(99,siege.progress+amount)
+		text = "The siege of %s advances to %d%%."%[NAMES[site],siege.progress]
+	else:
+		var loss := clampi(w.garrison[site]-1,0,amount)
+		w.garrison[site] -= loss
+		w.stock[site] = maxi(0,w.stock[site]-amount)
+		text = "%s loses %d guards to sabotage."%[NAMES[site],loss]
+	_news(w,text)
+	return text
+
+## One call advances one hour. Never depends on local wall time.
+static func tick(w:Dictionary) -> void:
+	w.hour += 1
+	if w.hour%12==0: _accounts(w)
+	_battles(w)
+	for p in w.parties: _advance(w,p)
+	_contacts(w)
+	for site in 6: _siege(w,site)
+
+static func _number(record:Dictionary,key:String,low:int,high:int=2147483647) -> bool:
+	var x = record.get(key)
+	return x is int and x>=low and x<=high
+
+static func _numbers(items, count:int, low:int, high:int) -> bool:
+	if not items is Array or items.size()!=count: return false
+	for n in items:
+		if not n is int or n<low or n>high: return false
+	return true
+
+static func _point(v) -> bool:
+	return v is Vector2 and v.is_finite() and v.x>=0 and v.x<=3200 and v.y>=0 and v.y<=1800
+
+static func valid(w:Dictionary) -> bool:
+	for key in ["hour","captures","battles","deliveries","robberies"]:
+		if not _number(w,key,0): return false
+	if not _number(w,"rng",1,MODULUS-1) or not w.get("freed") is bool: return false
+	if not _numbers(w.get("owners"),16,0,2) or (not w.freed and w.owners[5]!=0): return false
+	if not _numbers(w.get("garrison"),6,0,120) or not _numbers(w.get("stock"),6,0,60): return false
+	if not _numbers(w.get("treasury"),3,0,350) or not _numbers(w.get("truce"),6,0,w.hour+72): return false
+	if not w.get("sieges") is Array or w.sieges.size()!=6: return false
+	if not w.get("parties") is Array or w.parties.size()!=COLUMNS.size(): return false
+	if not w.get("news") is Array or w.news.size()>30: return false
+	for entry in w.news:
+		if not entry is String or entry.length()>320: return false
+	for n in w.parties.size():
+		var p = w.parties[n]
+		if not p is Dictionary or not _number(p,"id",n+1,n+1): return false
+		if p.get("kind")!=COLUMNS[n][0] or p.get("name")!=COLUMNS[n][1]: return false
+		if not _number(p,"faction",-1,2) or (p.faction==-1)!=(p.kind=="bandit"): return false
+		if not _number(p,"strength",0,120) or not _number(p,"wait",0,720): return false
+		if not _number(p,"home",0,15) or not _number(p,"target",0,15): return false
+		if not _number(p,"fight",0,7) or not _number(p,"enemy",-1,COLUMNS.size()): return false
+		if not _number(p,"hunt",-1,COLUMNS.size()) or not p.get("cargo") is bool: return false
+		if not _number(p,"next_order",0) or not _number(p,"contract",0): return false
+		if not p.get("goal") is String or p.goal.length()>120 or not p.get("action") in OBJECTIVES: return false
+		if p.kind=="bandit" and p.action!="raid": return false
+		if p.kind=="caravan" and p.action not in ["collect","deliver"]: return false
+		if p.kind in ["army","mercenary"] and p.action in ["raid","collect","deliver"]: return false
+		if p.action in ["relief","assault"] and p.target>=6: return false
+		if p.action=="claim" and p.target<6: return false
+		if not _point(p.get("pos")) or not p.get("route") is PackedVector2Array or p.route.size()>500: return false
+		for point in p.route:
+			if not _point(point): return false
+		if p.strength==0 and (p.fight or not p.wait): return false
+		if (p.fight>0)!=(p.enemy>0) or p.enemy==0 or p.enemy==p.id: return false
+	for p in w.parties:
+		if p.fight:
+			var q := party(w,p.enemy)
+			if q.enemy!=p.id or q.fight!=p.fight or not _hostile(p,q): return false
+	for i in 6:
+		var siege = w.sieges[i]
+		if not siege is Dictionary: return false
+		if siege.is_empty(): continue
+		if not _number(siege,"leader",1,COLUMNS.size()) or not _number(siege,"faction",0,2): return false
+		if not _number(siege,"strength",1,120) or not _number(siege,"progress",1,99): return false
+		var p := party(w,siege.leader)
+		if p.strength==0 or p.faction!=siege.faction or p.faction==w.owners[i] or p.target!=i or p.action!="assault": return false
+	return true

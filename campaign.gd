@@ -81,6 +81,13 @@ const TALENTS := [
 	{"key":"parry", "name":"Parry", "desc":"+5 defense."},
 ]
 
+const War = preload("res://war.gd")
+const March = preload("res://march.gd")
+const Encounters = preload("res://encounters.gd")
+const Geo = preload("res://geography.gd")
+var war: Dictionary = {}
+var march: Dictionary = {}
+var contacts: Dictionary = {}
 const Strategy = preload("res://strategy.gd")
 var strategy: Dictionary = Strategy.fresh()
 var sites := SITES
@@ -94,6 +101,7 @@ var location: int:
 	set(value):
 		location = value
 		strategy.position = value
+		march = March.fresh(value)
 var roster: Array
 var fallen: Array
 var journal: Array
@@ -152,6 +160,8 @@ func reset() -> void:
 	oaths_kept = 0
 	oaths_broken = 0
 	_seed = randi_range(1, 999999)
+	war = War.fresh(_seed)
+	contacts = Encounters.fresh()
 	_next_item_id = 1
 	discovered = {}
 	trophies = {}
@@ -222,7 +232,7 @@ func _member(id: int) -> Dictionary:
 
 
 func party() -> Array:
-	return Strategy.prepare(self, roster.duplicate(true))
+	return Encounters.prepare(self, Strategy.prepare(self, roster.duplicate(true)))
 
 
 func _note(text: String) -> String:
@@ -282,12 +292,12 @@ func contract(i: int) -> Dictionary:
 	var reason := _blocked()
 	if finale and fame < REQUIRED_FAME:
 		reason = "Requires 60 renown"
-	elif reason.is_empty() and i != strategy.position:
+	elif reason.is_empty() and i != march.site:
 		reason = "Travel to %s" % sites[i].name
 	return {
 		"name":job[0], "desc":job[1], "kind":job[2], "difficulty":difficulty, "site":i,
 		"seed":_seed + 10007 * i + 191 * _wins[i], "reward":reward, "fame":renown,
-		"faction":sites[i].faction, "available":reason.is_empty(), "reason":reason,
+		"faction":War.FACTIONS[war.owners[i]], "available":reason.is_empty(), "reason":reason,
 	}
 
 
@@ -325,7 +335,7 @@ func oaths(member: int = -1) -> Array:
 
 
 func take_oath(key: String, member: int = -1) -> bool:
-	if strategy.position >= 6 or _sworn or status != "active" or not event.is_empty():
+	if march.site < 0 or march.site >= 6 or _sworn or status != "active" or not event.is_empty():
 		return false
 	if key == "champion" and member != -1 and _member(member).is_empty():
 		return false
@@ -387,7 +397,10 @@ func _end_check() -> void:
 
 
 # One ration per warrior. Shortfalls cut spirit, and healing requires provisions.
-func _day(healing: int, cheer: int) -> String:
+func _day(healing: int, cheer: int, advance_world := true) -> String:
+	# Rest and battles spend a full day. Hourly travel already advanced the war.
+	if advance_world:
+		for i in 24: War.tick(war)
 	var pay := wages()
 	var hunger := food < roster.size()
 	var debt := gold < pay
@@ -911,6 +924,10 @@ func finish_battle(report: Dictionary) -> String:
 			oaths_broken += 1
 			_spirits(-pledge.penalty)
 			result += " Oath broken. −%d morale." % pledge.penalty
+	Encounters.settle(self)
+	if victory:
+		War.support(war, location, war.owners[location], 9)
+		if mission.kind == "final": war.freed = true
 	result += Strategy.settle(self, victory)
 	# Pay the original muster, before wounds or promotion affect the payroll.
 	result += _day(0, 0)
@@ -968,6 +985,7 @@ func finish_battle(report: Dictionary) -> String:
 
 func _save_data() -> Dictionary:
 	return {
+		"march":march, "war":war, "contacts":contacts,
 		"version":SAVE_VERSION, "day":day, "gold":gold, "food":food, "fame":fame,
 		"morale":morale, "location":location, "strategy":strategy, "roster":roster, "fallen":fallen,
 		"journal":journal, "battle":battle, "event":event, "status":status,
@@ -993,6 +1011,14 @@ func _valid_save(data: Dictionary, legacy: bool = false) -> bool:
 	if data.location < 0 or data.location >= sites.size() or data.wins.size() != sites.size():
 		return false
 	if not Strategy.valid(data.strategy, data.location, data.day, not data.battle.is_empty() or data.sworn):
+		return false
+	if not War.valid(data.war) or not March.valid(data.march) or not Encounters.valid(data.contacts):
+		return false
+	if data.march.forced > data.war.hour % 24 or data.war.hour / 24 != data.day - 1:
+		return false
+	if data.march.site >= 0 and data.march.site != data.strategy.position:
+		return false
+	if (data.sworn or data.battle) and data.march.site != data.location:
 		return false
 	for victories in data.wins:
 		if not victories is int or victories < 0:
@@ -1131,6 +1157,17 @@ func load_game(path: String = SAVE_PATH) -> bool:
 	file.close()
 	if data is Dictionary and not data.has("strategy") and data.get("location") is int:
 		data.strategy = Strategy.fresh(data.location)
+	# A pre-world campaign resumes at its last port, with the day preserved.
+	if data is Dictionary and not data.has("war") and not data.has("march") and not data.has("contacts"):
+		if not data.get("strategy") is Dictionary or not data.strategy.get("position") is int:
+			return false
+		if data.strategy.position < 0 or data.strategy.position >= 16 or not data.get("seed") is int or not data.get("day") is int:
+			return false
+		data.war = War.fresh(data.seed)
+		data.war.hour = (data.day-1)*24
+		if data.get("wins") is Array and data.wins.size()==6: data.war.freed = data.wins[5] != 0
+		data.march = March.fresh(data.strategy.position)
+		data.contacts = Encounters.fresh()
 	if data is Dictionary and not data.has("oath"):
 		data.merge({"oath":"none", "oath_member":-1, "sworn":false, "oaths_kept":0, "oaths_broken":0})
 	if data is Dictionary and data.get("version") == 1 and not _migrate_v1(data):
@@ -1144,6 +1181,9 @@ func load_game(path: String = SAVE_PATH) -> bool:
 	morale = data.morale
 	location = data.location
 	strategy = data.strategy
+	march = data.march
+	war = data.war
+	contacts = data.contacts
 	roster = data.roster
 	fallen = data.fallen
 	journal = data.journal

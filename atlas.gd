@@ -1,193 +1,267 @@
-extends "res://canvas.gd"
-const Strategy = preload("res://strategy.gd")
-const WORLD := preload("res://art/map.png")
-const MAPS := [WORLD,preload("res://art/highlands.png"),preload("res://art/tidelands.png")]
-const MAP := Rect2(0,78,1190,664)
-const PLACES := [
-	Vector2(571,469),Vector2(188,291),Vector2(167,596),Vector2(665,230),Vector2(874,649),Vector2(1037,259),
-	Vector2(238,327),Vector2(571,300),Vector2(928,373),Vector2(357,559),Vector2(916,620),
-	Vector2(238,294),Vector2(643,354),Vector2(964,320),Vector2(309,599),Vector2(797,593)]
+extends "res://overland.gd"
+## One projection and one coordinate system for all three regions.
+const LAND = preload("res://art/realm.png")
+const TOWNS = preload("res://art/towns.png")
+const RIDERS = preload("res://art/travelers.png")
 const NAMES := ["Easy","Moderate","Hard","Dangerous","Deadly"]
-var pace := 0
-var last_path := []
-
-func default_site(region:int) -> int:
-	var current:int = g.strategy.position
-	if Strategy.province(current)==region: return current
-	if region==0 and g.strategy.freight!=-1: return Strategy.POSTS[g.strategy.freight-6].delivery
-	var nearest:int = Strategy.FIRST[region]
-	for i in range(nearest+1, Strategy.FIRST[region+1]):
-		if g.travel_days(i) < g.travel_days(nearest): nearest = i
-	return nearest
+const LIVERY := [Color("bc4135"),Color("437ebd"),Color("d39b37")]
+const LIGHT := [Color("ffa18a"),Color("8acfff"),Color("ffd983")]
+const KINDS := {"mercenary":"Mercenary company","bandit":"Bandits","caravan":"Trade caravan","army":"Field army"}
+const CUTS := [Rect2(5,1,418,438),Rect2(449,1,400,438),Rect2(900,1,409,438),Rect2(1357,1,403,437),
+	Rect2(4,465,411,413),Rect2(429,471,402,403),Rect2(835,464,534,411),Rect2(1371,504,398,372)]
+var occupied := []
+var names := []
 
 func _draw():
 	begin()
-	var region := Strategy.province(ui.place)
-	var plan := Strategy.route(g,ui.place,pace)
-	draw_texture_rect(MAPS[region],MAP,false)
-	draw_rect(MAP,Color("17150e0d"))
-	grad(Rect2(0,77,1190,96),Color("080b10be"),Color.TRANSPARENT)
-	grad(Rect2(0,631,1190,111),Color.TRANSPARENT,Color("06090bd0"))
-	grad(Rect2(1100,78,90,664),Color.TRANSPARENT,Color("07090799"),true)
-	grad(Rect2(0,78,64,664),Color("05030282"),Color.TRANSPARENT,true)
-	_wind(region)
-	if plan or ui.travel_left > 0:
-		_route(last_path if ui.travel_left>0 else plan.path,region)
-	for i in range(Strategy.FIRST[region],Strategy.FIRST[region+1]):
-		_pin(i)
-	_compass(Vector2(1115,662))
-	_tabs(region)
-	_ledger()
+	occupied.assign([Rect2(16,87,337,61),Rect2(868,87,309,61),Rect2(13,679,1164,55)])
+	names.clear()
+	var shape := Rect2(world(MAP.position),MAP.size/zoom)
+	var ratio := LAND.get_size()/Geo.SIZE
+	draw_texture_rect_region(LAND,MAP,Rect2(shape.position*ratio,shape.size*ratio))
+	draw_rect(MAP,Color("0c131a32"))
+	var dusk := cos(TAU*(g.war.hour+fraction)/24.0)
+	draw_rect(MAP,Color(0.04,0.10,0.22,0.16*maxf(0,dusk)))
+	var plan := _plan() if not g.march.moving or not running else {}
+	if g.march.moving: _road(g.march.path,GOLD)
+	if plan and not (g.march.moving and g.march.dest==ui.place): _road(plan.path,PALE)
+	var watched := _target()
+	if watched and watched.route: _road(watched.route,Color("e98266"),watched.pos)
+	for i in range(15,-1,-1): _town(i)
+	_player()
+	for p in g.war.parties:
+		if p.strength>0: _traveler(p)
+	for item in names: _label(item)
+	grad(Rect2(0,78,1190,112),Color("050a11b5"),Color.TRANSPARENT)
+	grad(Rect2(0,629,1190,113),Color.TRANSPARENT,Color("070d10cf"))
+	_controls()
 	_roster()
-	_info(plan,region)
+	_sidebar(plan,watched)
 
-func _tabs(region:int):
-	var current := Strategy.province(g.strategy.position)
+func _road(path:PackedVector2Array,c:Color,from:=Vector2.INF):
+	if path.is_empty(): return
+	var trail := PackedVector2Array()
+	if from.is_finite(): trail.append(screen(from))
+	for pos in path: trail.append(screen(pos))
+	if trail.size()<2: return
+	draw_polyline(trail,Color("211911a8"),4,true)
+	draw_polyline(trail,Color(c,0.62),1.4,true)
+	var carry := 8.0+fmod(clock*9,11)
+	for n in range(1,trail.size()):
+		var a := trail[n-1]
+		var b := trail[n]
+		var length := a.distance_to(b)
+		while carry<length:
+			var point := a.move_toward(b,carry)
+			draw_circle(point,3.5,Color("281f13eb"),true,-1,true)
+			draw_circle(point,2.3,c,true,-1,true)
+			carry += 13
+		carry -= length
+	if not from.is_finite():
+		for r in [6,13]: draw_arc(trail[-1],r,0,TAU,40,c,2,true)
+
+func _shadow(p:Vector2,w:float):
+	draw_texture_rect(ui.glow,Rect2(p-Vector2(w*0.83,w*0.28),Vector2(w*1.66,w*0.56)),false,Color(0.03,0.015,0.01,0.93))
+
+func _town(i:int):
+	var p := screen(Geo.PLACES[i])
+	if not MAP.grow(160).has_point(p): return
+	var active:bool = ui.place==i and selected<0
+	var owner:int = g.war.owners[i]
+	var size := clampf(zoom*183,68,254) if i<6 else clampf(zoom*134,48,196)
+	if i in [0,5]: size *= 1.17
+	var src := Rect2(384*(i%4)+2,256*(i/4)+2,380,252)
+	var dst := Rect2(p-Vector2(size*0.5,size*0.57),Vector2(size,size*0.66))
+	_shadow(p,size)
+	draw_texture_rect_region(TOWNS,Rect2(dst.position+Vector2(3,5),dst.size),src,Color("190d0a97"))
+	draw_texture_rect_region(TOWNS,dst,src)
+	var siege:Dictionary = g.war.sieges[i] if i<6 else {}
+	if siege:
+		for k in 3:
+			var origin := p+Vector2((k-1)*size*0.27,-size*0.22)
+			var glow := 16+sin(clock*9+k)*4
+			draw_texture_rect(ui.glow,Rect2(origin-Vector2.ONE*glow,Vector2.ONE*glow*2),false,Color(1,0.29,0.035,1))
+			for j in 6:
+				var t := fmod(clock*0.45+j/6.0+k*0.3,1)
+				var a := origin+Vector2(t*(sin(t*7+k)*8+22),-65*t)
+				var extent := Vector2.ONE*(9+t*21)
+				draw_texture_rect(ui.glow,Rect2(a-extent,2*extent),false,Color(0.095,0.077,0.065,1-t))
+	if not MAP.has_point(p):
+		hot(dst.intersection(MAP),"site/%d"%i,War.NAMES[i])
+		return
+	var face := title if i<6 else strong
+	var font_size := (20 if i<6 else 17) if zoom>=0.47 else (17 if i<6 else 15)
+	var width := ceilf(face.get_string_size(War.NAMES[i],L,-1,font_size).x)+43
+	var r := Rect2(roundf(p.x-width/2),roundf(p.y+size*0.06),width,font_size+14)
+	if r.position.y>646 and p.y<=MAP.end.y+10:
+		r.position.y = minf(668-r.size.y,roundf(p.y-size*0.38-r.size.y-4))
+	elif r.position.y<145 and p.y>=MAP.position.y and (p.x<380 or p.x>828):
+		r.position.y = 149
+	if r.position.x<0 and p.x>0: r.position.x = 3
+	if r.end.x>MAP.end.x and p.x<MAP.end.x: r.position.x = MAP.end.x-r.size.x-3
+	var hovertext := "%s  ·  %s"%[War.NAMES[i],War.FACTIONS[owner]]
+	if i<6: hovertext += "  ·  %d defenders"%g.war.garrison[i]
+	if siege: hovertext += "  ·  Siege %d%%"%siege.progress
+	var key := "site/%d"%i
+	hot(dst.intersection(MAP),key,hovertext)
+	names.append([r,key,hovertext,i,owner,font_size,active,siege])
+	occupied.append(r.grow(4))
+	if i<6: occupied.append(Rect2(p-Vector2(23,35),Vector2(46,37)))
+
+func _label(item:Array):
+	var r:Rect2 = item[0]
+	var i:int = item[3]
+	var owner:int = item[4]
+	var siege:Dictionary = item[7]
+	var over := hot(r.intersection(MAP),item[1],item[2])
+	var color:Color = LIVERY[owner]
+	var big := bool(item[6]) or over
+	var active:bool = i in g.strategy.pacts
+	draw_rect(r.grow(2),Color("130f0ceb"))
+	panel(r,Color("36514a") if big else Color("292b28"),Color("142123") if big else Color("101312"))
+	frame(r,PALE if big else (MINT if active else BRASS))
+	var x := r.position.x+16
+	var y := r.get_center().y
+	var flag := PackedVector2Array([Vector2(x-9,y-10),Vector2(x+9,y-10),Vector2(x+9,y+6),Vector2(x,y+11),Vector2(x-9,y+6),Vector2(x-9,y-10)])
+	draw_colored_polygon(flag,color)
+	draw_polyline(flag,LIGHT[owner],1.0,true)
+	icon("lock" if i==5 and g.fame<60 else ("crown" if active else ["crown","axe","day"][owner]),x,y-1,14)
+	tx(War.NAMES[i],x+15,y+item[5]*0.36,item[5],Color("ffdd93") if big else PALE,title if i<6 else strong,r.size.x-36,L,true)
+	if siege:
+		bar(r.position.x,r.end.y+2,r.size.x,5,siege.progress,100,CORAL)
+		icon("battle",r.end.x,y,23)
+	if big:
+		for xx in [r.position.x,r.end.x]: lozenge(xx,y,3,GOLD)
+
+func _mounted(idx:int,at:Vector2,scale_px:float,flip:bool) -> Rect2:
+	var size:Vector2 = CUTS[idx].size*scale_px/430
+	var src:Rect2 = CUTS[idx]
+	var rect := Rect2(at-Vector2(size.x*0.5,size.y),size)
+	_shadow(at,size.x*0.9)
+	if flip: rect.size.x *= -1
+	draw_texture_rect_region(RIDERS,Rect2(rect.position+Vector2(2,3),rect.size),src,Color("160f08bb"))
+	draw_texture_rect_region(RIDERS,rect,src)
+	return Rect2(at-Vector2(size.x*0.5,size.y),size)
+
+func _player():
+	var pos := screen(player_pos())
+	var docked:bool = g.march.site>=0
+	var size := clampf(zoom*138,64,124)
+	if docked:
+		var offset := clampf(zoom*128,60,180)
+		pos.x -= offset if pos.x>130 else -offset
+		pos.y -= 10
+	if not MAP.grow(160).has_point(pos): return
+	var halo := Vector2.ONE*(size*0.95+sin(clock*2)*3)
+	draw_texture_rect(ui.glow,Rect2(pos-halo-Vector2(0,0.45*size),halo*2),false,Color(1,0.83,0.56,0.88))
+	var ring := PackedVector2Array()
+	for j in 41: ring.append(pos+Vector2.from_angle(j*TAU/40.0)*Vector2(size*0.47,size*0.16))
+	draw_polyline(ring,Color("242017"),5,true)
+	draw_polyline(ring,Color("ffdfa1"),2.6,true)
+	var flip:bool = g.march.moving and g.march.path[-1].x<g.march.pos.x
+	var hit := _mounted(3,pos,size,flip)
+	var x := pos.x
+	var y := pos.y+1
+	var pennant := PackedVector2Array([Vector2(x-17,y-14),Vector2(x+17,y-14),Vector2(x+17,y+10),Vector2(x,y+22),Vector2(x-17,y+10),Vector2(x-17,y-14)])
+	draw_colored_polygon(pennant,Color("0d3636"))
+	draw_polyline(pennant,INK,5,true)
+	draw_polyline(pennant,Color("ffe5a2"),2,true)
+	draw_texture_rect(WOLF,Rect2(x-15,y-14,30,30),false)
+	hit.size.y += 20
+	hot(hit.intersection(MAP),"home_map","The Grey Wolves  ·  Follow your company  [F]")
+	occupied.append(hit.grow(5))
+
+func _traveler(p:Dictionary):
+	var point := screen(interpolated(p))
+	if not MAP.grow(2).has_point(point): return
+	var alliance:int = p.faction
+	var color:Color = LIVERY[alliance] if alliance>=0 else Color("34312f")
+	var size := clampf(zoom*99,41,99)
+	if p.kind=="caravan": size *= 1.08
+	var idx:int = {"bandit":5,"mercenary":4,"army":alliance,"caravan":6}[p.kind]
+	var at := point
+	# Spread counters at sieges so stacked troops can still be picked.
+	var margin := maxf(42,size*0.88)
+	for n in 25:
+		if n:
+			var angle:float = (n+p.id)*2.4
+			at = point+Vector2.from_angle(angle)*(size*0.55*sqrt(n))
+		var box := Rect2(at-Vector2(margin/2,margin),Vector2(margin,margin+12))
+		var clear := MAP.encloses(box)
+		for taken in occupied:
+			if box.intersects(taken):
+				clear = false
+				break
+		if clear: break
+	# Ease displaced counters into place as moving groups pass each other.
+	var offset := at-point
+	if running and shifts.has(p.id):
+		var previous:Vector2 = shifts[p.id]
+		offset = previous.lerp(offset,1.0-exp(-get_process_delta_time()*12))
+		at = point+offset
+	shifts[p.id] = offset
+	if at.distance_to(point)>size*0.65:
+		draw_line(point,at,Color("efe4bda8"),1.2,true)
+		draw_circle(point,2,PALE)
+	var flip:bool = not p.route.is_empty() and p.route[-1].x<p.pos.x
+	var hit := _mounted(idx,at,size,flip)
+	occupied.append(hit.grow(1))
+	var who:String = War.FACTIONS[alliance] if alliance>=0 else "Outlaws"
+	var tip:String = "%s  ·  %s  ·  %s  ·  %d strength  ·  %s"%[p.name,KINDS[p.kind],who,p.strength,p.goal]
+	var over := hot(hit.grow(3).intersection(MAP),"party/%d"%p.id,tip)
+	var r := Rect2(at+Vector2(-17,-6),Vector2(34,18))
+	draw_rect(r.grow(2),INK)
+	draw_rect(r,color.darkened(0.30))
+	frame(r,PALE if over or selected==p.id else (LIGHT[alliance] if alliance>=0 else MUTED))
+	if p.fight:
+		icon("battle",at.x,at.y+2,20)
+	else:
+		icon({4:"armor",5:"skull",6:"coin"}.get(idx,"sword"),at.x-8,at.y+3,13)
+		tx(p.strength,at.x-1,at.y+8,14,PALE,strong,17,C)
+	hot(r.intersection(MAP),"party/%d"%p.id,tip)
+	if over or selected==p.id:
+		frame(r.grow(3),GOLD)
+		var mark := PackedVector2Array([at+Vector2(-6,17),at+Vector2(0,24),at+Vector2(6,17)])
+		draw_colored_polygon(mark,PALE)
+
+func _controls():
+	var a := Rect2(20,94,324,46)
+	draw_rect(a.grow(3),Color("120d0bd7"))
+	panel(a)
+	frame(a)
+	var h:int = g.war.hour%24
+	tx("%02d:00"%h,32,124,21,PALE,title,64,C)
+	button(Rect2(107,98,87,38),"play","Pause" if running else "Play","",not running,true,"Advance time or pause  [Space]",18)
 	for i in 3:
-		var x := 309+i*193
-		var r := Rect2(x,91,186,42)
-		var label:String = Strategy.PROVINCES[i]
-		var tip := "Show "+label+"  ·  "
-		tip += "Your company is here." if current==i else ("Six towns with paid contracts." if i==0 else "Five posts offer services and lasting pacts.")
-		var over := hot(r,"province/%d"%i,tip)
-		draw_rect(r.grow(2),INK)
-		panel(r,Color("2d5047") if region==i else Color("373831"),Color("142f2d") if region==i else INK)
-		frame(r,GOLD if over or region==i else BRASS)
-		if region==i:
-			line(x+7,130,x+179,130,GOLD)
-			lozenge(x+93,133,5,GOLD)
-		var offset := 0
-		if i==current:
-			draw_texture_rect(WOLF,Rect2(x+11,97,30,30),false)
-			offset = 26
-		tx(label,x+offset,119,21,PALE if region==i or over else TEXT,title,186-offset,C,true)
-
-func _ledger():
+		button(Rect2(198+47*i,98,44,38),"map_speed/%d"%i,["1×","2×","4×"][i],"",rate==i and running,true,"Run the clock at this speed",16)
+	button(Rect2(874,94,143,44),"war","War room","battle",false,true,"Factions, sieges and dispatches  [G]")
+	button(Rect2(1026,94,42,44),"zoom/-1","−","",false,true,"Zoom out",25)
+	button(Rect2(1071,94,52,44),"zoom/0","%d%%"%roundi(100*zoom/MIN_ZOOM),"",false,true,"See the entire realm",16)
+	button(Rect2(1126,94,42,44),"zoom/1","+","",false,true,"Zoom in",25)
 	if ui.toast_left>0: return
-	var s:Dictionary = g.strategy
-	var r := Rect2(24,687,1007,41)
-	draw_rect(r,Color("101613ef"))
-	frame(r,BRASS)
-	icon("crown",48,707,21)
-	tx("PACTS  %d / 3"%s.pacts.size(),68,713,14,GOLD,small,110)
-	var x := 195
-	if not s.pacts:
-		tx("Explore the Highlands and Tidelands to forge pacts.",x,714,17,TEXT,strong,413)
-	for i in s.pacts:
-		var post:Dictionary = Strategy.site(g,i)
-		var over := hot(Rect2(x,688,137,39),"site/%d"%i,post.effect+". Visit to release this pact.")
-		if over: draw_rect(Rect2(x,688,137,39),Color("394538"))
-		line(x,696,x,719,EDGE)
-		tx(post.name,x+7,714,17,PALE if over else MINT,strong,123,C)
-		x += 137
-	line(620,696,620,719,BRASS)
-	if s.freight!=-1:
-		var dest:int = Strategy.POSTS[s.freight-6].delivery
-		var over := hot(Rect2(622,688,405,39),"site/%d"%dest,"Show the delivery town. Arrive on time to collect payment.")
-		icon("shop",645,707,21)
-		tx(Strategy.cargo(g),666,714,17,PALE if over else GOLD,strong,349)
-	elif s.drill!=-1:
-		icon("battle",645,707,21)
-		tx(Strategy.POSTS[s.drill-6].benefit,666,714,17,MINT,strong,349)
+	draw_rect(Rect2(19,685,1151,43),Color("101616f6"))
+	frame(Rect2(19,685,1151,43))
+	button(Rect2(21,687,149,39),"home_map","Find company","pin",false,true,"Follow the Grey Wolves  [F]",16)
+	button(Rect2(174,687,121,39),"ledger","Pacts %d/3"%g.strategy.pacts.size(),"crown",ledger,true,"Pacts, orders and cargo",16)
+	var cargo := Strategy.cargo(g)
+	if cargo and not ledger:
+		var id:int = Strategy.POSTS[g.strategy.freight-6].delivery
+		var over := hot(Rect2(302,686,649,40),"site/%d"%id,"Select the delivery town.")
+		tx("Cargo   ·   "+cargo,315,713,17,PALE if over else GOLD,strong,631)
+	elif ledger:
+		var list := PackedStringArray()
+		for i in g.strategy.pacts: list.append(War.NAMES[i])
+		if g.strategy.drill>=0: list.append(Strategy.POSTS[g.strategy.drill-6].benefit)
+		if g.contacts.support: list.append(g.contacts.support)
+		if cargo: list.append(cargo)
+		tx("   ·   ".join(list) if list else "Visit a frontier post to secure a pact or prepare for battle.",313,713,17,MINT,strong,635)
 	else:
-		tx("Frontier posts discovered",640,714,17,MUTED,strong,285)
-		tx("%d / 10"%s.seen.size(),922,714,17,GOLD,strong,89,R)
-
-func _wind(region:int):
-	var chimneys := [[Vector2(488,337),Vector2(528,303),Vector2(184,182),Vector2(905,511),Vector2(151,472)],
-		[Vector2(571,217),Vector2(926,290),Vector2(357,476)],[Vector2(310,515),Vector2(960,242)]]
-	for chimney in chimneys[region]:
-		for i in 8:
-			var t := fmod(clock*0.24 + i/8.0 + chimney.x,1.0)
-			var p:Vector2 = chimney + Vector2(25*t+sin(8*t+clock+chimney.y)*t*7,-54*t)
-			draw_texture_rect(ui.glow,Rect2(p-Vector2.ONE*(8+18*t),Vector2.ONE*(16+36*t)),false,Color(0.98,0.96,0.9,(1-t)*0.4))
-	for i in 6:
-		var th := clock*0.25 + i*0.15
-		var p := Vector2(857+cos(th)*111+i*5,173+sin(th)*44+sin(i*4.2)*14)
-		var wing := 3*sin(clock*4.8+i*2.75)
-		var v := Vector2(5,wing)
-		draw_polyline(PackedVector2Array([p-v,p+Vector2(0,1.8),p+Vector2(5,-wing)]),Color("191912"),1.85,true)
-
-# Draw every leg visible on this chart. A path from another province enters
-# at the edge closest to its pass or harbour instead of crossing unrelated pins.
-func _route(path:Array,region:int):
-	if path.size()<2: return
-	var points:Array[Vector2] = []
-	for i in path:
-		if Strategy.province(i)!=region: continue
-		if points.is_empty() and i!=path[0]:
-			var first:Vector2 = PLACES[i]
-			var side := 14 if first.x<595 else 1176
-			points.append(Vector2(side,clampf(first.y+98,220,649)))
-		points.append(PLACES[i])
-	var legs := points.size()-1
-	for n in legs:
-		var a := points[n]
-		var b := points[n+1]
-		var axis := (b-a).normalized().orthogonal()
-		var steps := maxi(2,int(a.distance_to(b)/15))
-		for i in range(1,steps):
-			var t := (i+fmod(clock*1.1,1))/steps
-			var point := a.lerp(b,t)+axis*sin(t*PI)*34
-			draw_circle(point,4,Color("331e16cd"),true,-1,true)
-			draw_circle(point,2.6,Color("ffe6a1"),true,-1,true)
-	if ui.travel_left>0 and legs>0:
-		var travel:float = (1.0-ui.travel_left)*legs
-		var index := clampi(floori(travel),0,legs-1)
-		var a := points[index]
-		var b := points[index+1]
-		var t := travel-index
-		var pos := a.lerp(b,t)+(b-a).normalized().orthogonal()*sin(t*PI)*34
-		draw_texture_rect(WOLF,Rect2(pos-Vector2(23,45),Vector2(46,46)),false)
-
-func _pin(i:int):
-	var p:Vector2 = PLACES[i]
-	var s:Dictionary = Strategy.site(g,i)
-	var here:bool = g.strategy.position==i
-	var sel:bool = ui.place==i
-	var locked := i==5 and g.fame<60
-	var w := roundf(title.get_string_size(s.name,L,-1,22).x)+64
-	var over := hot(Rect2(p.x-maxf(98,w/2),p.y-103,maxf(196,w),128),"site/%d"%i,s.desc)
-	var edge := GOLD if sel or over else (MINT if i in g.strategy.pacts else Color("af9265"))
-	var r := Rect2(p.x-w/2,p.y-20,w,40)
-	if here and ui.travel_left<=0:
-		var top:Vector2 = p+Vector2(0,-111 if i==0 else (-72 if i==3 else -89))
-		line(top.x,top.y+14,p.x,p.y-22,INK,4)
-		line(top.x,top.y+14,p.x,p.y-22,GOLD,1.6)
-		draw_texture_rect(ui.glow,Rect2(top-Vector2(55,51),Vector2(110,110)),false,Color(1,.79,.3,0.54+0.23*sin(clock*2)))
-		draw_texture_rect(WOLF,Rect2(top-Vector2(27,21),Vector2(54,54)),false)
-	else:
-		lozenge(p.x,p.y-23,9,INK)
-		lozenge(p.x,p.y-23,6,edge)
-	var bg := Color("131815f5")
-	if sel: bg = Color("1c4040")
-	if over: bg = bg.lightened(0.11)
-	if sel:
-		draw_rect(r.grow(4),Color("2b1c14"))
-		draw_rect(r.grow(3),GOLD,false,1.5)
-	draw_rect(Rect2(r.position+Vector2(0,3),r.size).grow(2),Color("170f0b96"))
-	draw_rect(r,bg)
-	frame(r,edge)
-	for x in [r.position.x,r.end.x]: lozenge(x,p.y,4,edge)
-	var mark:String = "lock" if locked else ("pin" if here else s.get("icon","battle"))
-	if i in g.strategy.pacts: mark = "crown"
-	icon(mark,r.position.x+23,p.y,21)
-	tx(s.name,r.position.x+41,p.y+7,22,Color("ffe5a4") if sel else PALE,title,w-52,L,true)
-
-func _compass(p:Vector2):
-	draw_circle(p,34,Color("17171293"),true,-1,true)
-	for n in [28,32]: draw_arc(p,n,0,TAU,80,Color("d9bc85"),1.1,true)
-	for i in 32:
-		var v := Vector2.UP.rotated(i*TAU/32.0)
-		line(p.x+v.x*26,p.y+v.y*26,p.x+v.x*29,p.y+v.y*29,GOLD)
-		if i%4==0:
-			var end := p+v*(39 if i%8==0 else 22)
-			var side := v.orthogonal()*6
-			draw_colored_polygon(PackedVector2Array([end,p+side,p]),Color("472f1d"))
-			draw_colored_polygon(PackedVector2Array([end,p-side,p]),PALE)
-			draw_polyline(PackedVector2Array([p+side,end,p-side]),BRASS,1,true)
-	draw_circle(p,4,GOLD)
-	tx("N",p.x-15,p.y-44,17,PALE,title,30,C,true)
+		var over := hot(Rect2(302,686,649,40),"war","Read the latest dispatches.")
+		icon("quill",324,706,22)
+		tx(g.war.news[0] if g.war.news else "The roads are quiet.",346,713,17,GOLD if over else TEXT,strong,600)
+	if g.march.moving:
+		button(Rect2(955,687,213,39),"halt","Halt  ·  %d h left"%g.march.hours,"",false,not caught,"Cancel the march  [Right click]")
+	else: tx("Drag to pan   ·   Scroll to zoom",957,713,16,MUTED,strong,199,R)
 
 func _roster():
 	panel(Rect2(0,742,1190,158))
@@ -228,66 +302,6 @@ func _roster():
 		tx("Level %d"%member.level,left+24,851,16,MUTED,strong,width-24)
 		bar(left,863,width,7,member.hp,member.max_hp,Color("84b595") if member.hp>member.max_hp/3 else CORAL)
 
-func _info(plan:Dictionary,region:int):
-	var i:int = ui.place
-	var s:Dictionary = Strategy.site(g,i)
-	var here := plan.is_empty()
-	var left := 1220
-	panel(Rect2(1190,78,410,822),Color("252b29"),Color("121718"))
-	var art := Rect2(1190,78,410,185 if here else 150)
-	if i<6:
-		scene_art(i,art)
-	else:
-		var scale_xy:Vector2 = MAPS[region].get_size()/MAP.size
-		var center:Vector2 = PLACES[i]-Vector2(0,161)
-		var size_px := art.size*0.82
-		var src := Rect2((center-size_px*0.5)*scale_xy,size_px*scale_xy)
-		draw_texture_rect_region(MAPS[region],art,src)
-	var shift := 0 if here else -42
-	grad(Rect2(1190,136+shift,410,132),Color.TRANSPARENT,Color("222826"))
-	grad(Rect2(1190,264+shift,410,64),Color("222826"),Color.TRANSPARENT)
-	line(1190,78,1190,900,BRASS,2)
-	line(1194,78,1194,900,Color("a57c4060"))
-	icon("pin" if here else "move",left+9,229+shift,21)
-	var label := "CURRENT LOCATION" if here else "FROM "+Strategy.here(g).to_upper()
-	tx(label,left+30,235+shift,14,PALE,small,315,L,true)
-	tx(s.name,left,281+shift,42,PALE,title,350,L,true)
-	var group:String = s.faction if i<6 else Strategy.PROVINCES[region]
-	tx("%s   ·   %s"%[s.type,group],left,311+shift,19,GOLD,strong,350)
-	rule(left,328+shift,350,true)
-	if i<6: _contract(i,here)
-	else: _post(i,s,here)
-	if not here: _journey(s,plan)
-	rule(left,676,350)
-	tx("IN "+Strategy.here(g).to_upper(),left,709,14,GOLD,small,350)
-	button(Rect2(left,725,169,52),"supplies","Trade","shop",false,true,"Buy rations or hire a mercenary.")
-	button(Rect2(1401,725,169,52),"camp","Camp","camp",false,true,"Rest for a day and heal your wounds.")
-	var goal_over := hot(Rect2(left,797,350,89),"log","Read the chronicle and check your faction bonuses.")
-	rule(left,797,350)
-	icon("fame",left+11,830,23)
-	tx("CAMPAIGN",left+34,836,14,PALE if goal_over else GOLD,small)
-	tx(g.goal(),left,868,18,PALE if goal_over else TEXT,strong,350)
-
-func _contract(i:int,here:bool):
-	var job := g.contract(i)
-	var diff:int = job.difficulty
-	var start := 365 if here else 312
-	icon("quill",1230,start-6,23)
-	tx("CONTRACT",1253,start,14,GOLD,small)
-	tx(NAMES[diff-1],1434,start,16,GOLD if diff<3 else CORAL,strong,135,R)
-	tx(job.name,1220,start+(43 if here else 35),30 if here else 27,PALE,title,354)
-	para(job.desc,1220,start+(78 if here else 61),352,19 if here else 17,TEXT,body,1.23)
-	var y := 540 if here else 446
-	coins(1234,y,job.reward+(25 if 11 in g.strategy.pacts else 0))
-	icon("fame",1405,y-7,24)
-	tx("+%d renown"%job.fame,1426,y,19,GOLD,strong,149)
-	if here:
-		button(Rect2(1220,564,350,60),"start","Take contract" if job.available else job.reason,"battle" if job.available else "lock",true,job.available,"Review the terms before battle. Fighting takes one day.",23)
-		var shortfall := g.gold<g.wages() or g.food<g.roster.size()
-		tx("1 day    ·    %d gold    ·    %d rations"%[g.wages(),g.roster.size()],1220,655,17,CORAL if shortfall else MUTED,strong,350,C)
-		if g.strategy.drill!=-1:
-			tx(Strategy.POSTS[g.strategy.drill-6].benefit,1220,503,17,MINT,strong,350)
-
 func _post(i:int,s:Dictionary,here:bool):
 	var pledged:bool = i in g.strategy.pacts
 	if not here:
@@ -318,26 +332,155 @@ func _post(i:int,s:Dictionary,here:bool):
 			tip = "Leave a bond and reach the town by the deadline. The listed payout includes your bond." if "delivery" in s else "Available once every four days. Only one preparation can be taken into battle."
 		button(Rect2(1220,y+43,350,50),"post/%d"%choice,why if why else name_text,"crown" if not choice else s.icon,not choice and not active,not why,tip,20)
 
-func _journey(s:Dictionary,plan:Dictionary):
-	rule(1220,460,350)
-	var days:int = plan.days
-	tx("%d %s"%[days,"DAY" if days==1 else "DAYS"],1220,488,15,GOLD,small)
-	tx("%d%% ambush"%plan.risk,1370,488,17,CORAL if plan.risk else MINT,strong,200,R)
-	var tips := ["Normal march. Recover %d health each day with provisions."%(9 if 14 in g.strategy.pacts else 4),
-		"Pay extra for safe passage. Includes the guide’s fee in the total below.",
-		"March one day faster (minimum one), on half rations. No healing and higher ambush risk."]
-	for m in 3:
-		var r := Rect2(1220+119*m,501,112,38)
-		button(r,"pace/%d"%m,Strategy.PACES[m],"",pace==m,true,tips[m],17)
-	var cost := "%d gold   ·   %d rations"%[plan.gold,plan.food]
-	if plan.short: cost += "   ·   Shortfall"
-	tx(cost,1220,565,18,CORAL if plan.short else TEXT,strong,350,C)
-	var via := PackedStringArray()
-	for n in plan.path.slice(1,-1): via.append(Strategy.site(g,n).name)
-	var detail := "Via "+", ".join(via) if via else ("No healing" if not plan.healing else "+%d health per day"%plan.healing)
-	if plan.short: detail = "Short supplies or pay will cost morale"
-	elif g.strategy.freight!=-1 and g.day+days>g.strategy.deadline: detail = "Cargo will expire during this journey"
-	tx(detail,1220,589,16,MUTED if detail.begins_with("Via ") else GOLD,strong,350,C)
-	var afford:bool = g.gold >= plan.toll
-	var tip := "Ambushes cost 8 health each and 6 morale. Each day without food or pay costs 15 morale per shortage."
-	button(Rect2(1220,603,350,56),"travel","Travel to "+s.name if afford else "Cannot afford escort","move",true,afford,tip,21)
+
+func _landscape(pos:Vector2,rect:Rect2):
+	var size := rect.size*1.48
+	var origin := (pos-size*0.5).clamp(Vector2.ZERO,Geo.SIZE-size)
+	var ratio := LAND.get_size()/Geo.SIZE
+	draw_texture_rect_region(LAND,rect,Rect2(origin*ratio,size*ratio))
+
+func _sidebar(plan:Dictionary,watched:Dictionary):
+	var i:int = ui.place
+	var here:bool = i>=0 and g.march.site==i
+	var traveling:bool = g.march.moving and (running or (i==g.march.dest and destination==g.march.path[-1]))
+	var art := Rect2(1190,78,410,162)
+	panel(Rect2(1190,78,410,822),Color("252b29"),Color("121718"))
+	if watched:
+		_landscape(watched.pos,art)
+		var idx:int = {"bandit":5,"mercenary":4,"army":watched.faction,"caravan":6}[watched.kind]
+		_mounted(idx,Vector2(1395,240),147,false)
+	elif i>=0 and i<6:
+		scene_art(i,art)
+	else:
+		_landscape(g.march.pos if i<0 else Geo.PLACES[i],art)
+		if i>=6: draw_texture_rect_region(TOWNS,Rect2(1265,80,260,165),Rect2(384*(i%4)+2,256*(i/4)+2,380,252))
+	grad(Rect2(1190,141,410,101),Color.TRANSPARENT,Color("242a28"))
+	grad(Rect2(1190,241,410,97),Color("242a28"),Color.TRANSPARENT)
+	line(1190,78,1190,900,BRASS,2)
+	line(1194,78,1194,900,Color("a57c4060"))
+	if watched:
+		_party_panel(watched)
+	elif i>=0:
+		var owner:int = g.war.owners[i]
+		var label := "CURRENT LOCATION" if here else ("ON THE MARCH" if traveling else "DESTINATION")
+		_caption(label,War.NAMES[i])
+		var s := Strategy.site(g,i)
+		tx("%s   ·   %s"%[s.type,War.FACTIONS[owner]],1220,275,19,LIGHT[owner],strong,350)
+		rule(1220,288,350,true)
+		if i<6: _contract(i,here)
+		else:
+			if here: tx(Strategy.PROVINCES[Strategy.province(i)].to_upper(),1220,321,14,GOLD,small)
+			_post(i,s,here)
+		if not here: _journey(plan,traveling)
+	else:
+		_caption("ON THE MARCH" if traveling else "WILDERNESS","Open country")
+		tx("The Grey Wolves   ·   %d strength"%Contact.strength(g),1220,276,19,MINT,strong,350)
+		rule(1220,296,350,true)
+		para("Click anywhere on land to march. Choose a town for contracts or a passing banner to meet its company.",1220,333,350,20,TEXT,body,1.21)
+		if traveling:
+			_journey(plan,true)
+		else:
+			tx("FIELD ORDERS",1220,469,14,GOLD,small)
+			for n in 4:
+				tx(["Space","Right click","F","G"][n],1220,509+n*34,18,PALE,strong)
+				tx(["Run or pause the clock","Halt the company","Follow the company","Open the war room"][n],1320,509+n*34,18,TEXT,body)
+			_paces(628)
+	rule(1220,686,350)
+	tx("AT "+Strategy.here(g).to_upper() if g.march.site>=0 else "OPEN COUNTRY",1220,713,14,GOLD,small,350)
+	button(Rect2(1220,725,169,52),"supplies","Trade","shop",false,not caught,"Buy rations or hire a mercenary.")
+	button(Rect2(1401,725,169,52),"camp","Camp","camp",false,not caught,"Rest for a day and heal your wounds.")
+	var goal_over := hot(Rect2(1220,797,350,89),"log","Read the chronicle and check your faction bonuses.")
+	rule(1220,797,350)
+	icon("fame",1231,830,23)
+	tx("CAMPAIGN",1254,836,14,PALE if goal_over else GOLD,small)
+	tx(g.goal(),1220,868,18,PALE if goal_over else TEXT,strong,350)
+
+func _caption(label:String,name_text:String):
+	icon("pin",1229,195,21)
+	tx(label,1250,201,14,PALE,small,318,L,true)
+	tx(name_text,1220,244,38,PALE,title,350,L,true)
+
+func _contract(i:int,here:bool):
+	var job := g.contract(i)
+	var diff:int = job.difficulty
+	var siege:Dictionary = g.war.sieges[i]
+	icon("armor",1232,309,21)
+	tx("%d defenders"%g.war.garrison[i],1251,315,18,PALE,strong)
+	icon("food",1428,309,21)
+	tx("%d stores"%g.war.stock[i],1449,315,18,TEXT,strong)
+	if siege:
+		tx("%s besieges the city  ·  %d%%"%[War.FACTIONS[siege.faction],siege.progress],1220,342,18,CORAL,strong,350)
+		bar(1220,349,350,5,siege.progress,100,CORAL)
+	else:
+		tx("No siege   ·   %d / 3 standing"%g.reputation[job.faction],1220,342,17,MINT,strong,350)
+	icon("quill",1230,374,23)
+	tx("CONTRACT",1253,380,14,GOLD,small)
+	tx(NAMES[diff-1],1434,380,16,GOLD if diff<3 else CORAL,strong,135,R)
+	tx(job.name,1220,413,26,PALE,title,350)
+	if here:
+		para(job.desc,1220,440,350,17,TEXT,body,1.15)
+	var y := 504 if here else 444
+	coins(1234,y,job.reward+(25 if 11 in g.strategy.pacts else 0))
+	icon("fame",1405,y-7,24)
+	tx("+%d renown"%job.fame,1426,y,19,GOLD,strong,149)
+	if not here: return
+	var price := "Fighting takes one day, %d gold and %d rations."%[g.wages(),g.roster.size()]
+	button(Rect2(1220,519,350,53),"start","Take contract" if job.available else job.reason,"battle" if job.available else "lock",true,job.available,price,22)
+	var choices := Contact.actions(g,{"kind":"town","target":i})
+	var width := 172 if choices.size()>1 else 350
+	for n in choices.size():
+		var o:Dictionary = choices[n]
+		button(Rect2(1220+178*n,585,width,44),"contact/%d"%n,o.name,"",false,o.enabled,o.reason if o.reason else o.desc,18)
+		var over:bool = ui.hover=="contact/%d"%n
+		if over or (not n and ui.hover!="contact/1"):
+			tx(o.reason if o.reason else o.desc,1220,656,17,MUTED if o.reason else MINT,strong,350,C)
+
+func _paces(y:int):
+	var tips := ["Normal pace with daily recovery.","8 gold per 24 hours started. Safer if ambushed.","Travel faster with fewer rations and less healing."]
+	for n in 3:
+		button(Rect2(1220+119*n,y,112,42),"pace/%d"%n,["March","Escort","Forced"][n],"",pace==n,true,tips[n],18)
+
+func _journey(plan:Dictionary,traveling:bool):
+	rule(1220,464,350,true)
+	if traveling:
+		tx("MARCHING" if running else "PAUSED",1220,498,14,GOLD,small)
+		tx("%d h remaining"%g.march.hours,1370,499,20,PALE,strong,200,R)
+		tx(["Normal march","Escorted column","Forced march"][g.march.pace],1220,531,21,PALE,title)
+		para("Click open ground to change course. Right-click to halt here.",1220,563,350,18,TEXT)
+		button(Rect2(1220,615,170,51),"play","Pause" if running else "Resume","",true)
+		button(Rect2(1400,615,170,51),"halt","Halt","")
+		return
+	if not plan:
+		tx("Choose a reachable destination.",1220,522,19,MUTED,strong,350)
+		return
+	_paces(481)
+	tx("%d h   ·   %d gold   ·   %d rations"%[plan.hours,plan.gold,plan.food],1220,553,19,CORAL if plan.short else PALE,strong,350,C)
+	var arrival := "Day %d, %02d:00   ·   +%d HP each"%[g.day+plan.days,(g.war.hour+plan.hours)%24,plan.recovery]
+	if plan.short: arrival = "Short of wages or rations"
+	if g.strategy.freight>=0 and g.day+plan.days>g.strategy.deadline: arrival = "Cargo will be overdue"
+	tx(arrival,1220,581,18,CORAL if plan.short or "overdue" in arrival else MUTED,strong,350,C)
+	button(Rect2(1220,600,350,58),"travel","March to "+War.NAMES[ui.place],"move",true,g.gold>=plan.toll,"Time starts when you march. Space pauses the journey.",21)
+
+func _party_panel(p:Dictionary):
+	var distance:float = g.march.pos.distance_to(p.pos)
+	var far := distance>Contact.RANGE
+	var who:String = War.FACTIONS[p.faction] if p.faction>=0 else "Outlaws"
+	_caption("ROADBLOCK" if caught else KINDS[p.kind].to_upper(),p.name)
+	tx("%s   ·   %d strength"%[who,p.strength],1220,276,19,LIGHT[p.faction] if p.faction>=0 else CORAL,strong,350)
+	rule(1220,294,350,true)
+	tx("In battle" if p.fight else p.goal,1220,329,23,PALE,title,350)
+	tx("Your strength  %d   ·   %s"%[Contact.strength(g),"%d steps away"%roundi(distance) if far else "In reach"],1220,357,18,MUTED,strong,350)
+	var options := Contact.actions(g,p)
+	for n in options.size():
+		var o:Dictionary = options[n]
+		var y := 374+n*79
+		button(Rect2(1220,y,350,43),"contact/%d"%n,o.name,"",o.enabled and n==0,o.enabled,o.reason if o.reason else o.desc,19)
+		tx(o.desc,1220,y+66,17,TEXT,strong,350,C)
+	if caught:
+		tx("Choose a response to continue.",1220,645,18,CORAL,strong,350,C)
+	elif running and chasing==p.id:
+		button(Rect2(1220,620,350,48),"halt","Break pursuit","move")
+	elif far:
+		button(Rect2(1220,620,350,48),"pursue","Follow and intercept","move",true,true,"Follow this party and pause when you catch up.")
+	else:
+		button(Rect2(1220,620,350,48),"home_map","Return to company","pin")

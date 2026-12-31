@@ -39,8 +39,6 @@ var inspected: Dictionary = {}
 var trying := false
 var inspect_parent := ""
 var page := 0
-var travel_left := 0.0
-var travel_from := 0
 var busy := 0.0
 var actor := 0
 var order := "attack"
@@ -103,7 +101,7 @@ func _ready():
 				in_battle = true
 			else:
 				modal = "corrupt"
-	place = game.strategy.position
+	atlas.reset_map()
 	_sync()
 	if not modal: _pending()
 
@@ -139,13 +137,16 @@ func _pending():
 		_open_pack("loot")
 
 func _open_pack(tab: String):
-	if in_battle or travel_left>0 or game._blocked() or modal not in ["","hero","recruit"]: return
+	if in_battle or game._blocked() or modal not in ["","hero","recruit"]: return
 	hero = clampi(hero,0,game.roster.size()-1)
 	toast_left = 0
 	inventory.reset(tab)
 	open("inventory")
 
 func open(k:String):
+	if k and not in_battle and not modal:
+		atlas.pause()
+		atlas.held = 0
 	last_modal = modal
 	modal = k
 	page = 0
@@ -156,11 +157,15 @@ func say(s:String):
 	toast_left = 2.9
 
 func _notification(what):
+	if what in [NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_WM_WINDOW_FOCUS_OUT] and is_node_ready():
+		atlas.held = 0
+		atlas.pause()
 	if what==NOTIFICATION_WM_CLOSE_REQUEST: _quit_game()
 
 func _quit_game():
 	if quitting: return
 	quitting = true
+	atlas.pause()
 	mixer.stop()
 	await get_tree().create_timer(0.18).timeout
 	get_tree().quit()
@@ -170,7 +175,7 @@ func _process(delta):
 	clock += delta
 	transition = maxf(0.0,transition-delta)
 	toast_left = maxf(0.0,toast_left-delta)
-	travel_left = maxf(0.0,travel_left-delta)
+	if not in_battle and not modal: atlas.advance(delta)
 	busy = maxf(0.0,busy-delta)
 	hover_time += delta
 	if in_battle and not modal and busy<=0:
@@ -186,7 +191,7 @@ func _process(delta):
 		if view.visible: view.queue_redraw()
 
 func _area(p:Vector2) -> Dictionary:
-	if Engine.get_process_frames()<=_ignore_frame or travel_left>0: return {}
+	if Engine.get_process_frames()<=_ignore_frame: return {}
 	if modal=="inventory": return inventory.index_at(p)
 	if modal: return panel.index_at(p)
 	for layer in [header,hud,board,atlas]:
@@ -209,12 +214,12 @@ func _input(event):
 	if quitting: return
 	if event is InputEventMouse:
 		mouse = event.position
+	if not in_battle and not modal and atlas.handle(event): return
 	if modal=="inventory" and inventory.handle(event): return
 	if event is InputEventMouseButton and event.pressed:
 		if event.button_index==MOUSE_BUTTON_RIGHT:
 			if modal: _back()
 			elif in_battle: order="attack"
-			else: place = game.strategy.position
 		if event.button_index==MOUSE_BUTTON_LEFT:
 			var a := _area(mouse)
 			if a.get("enabled",false): command(a.key)
@@ -381,7 +386,21 @@ func command(key:String):
 	var choice := int(parts[1]) if parts.size()>1 else 0
 	var action := parts[0]
 	if action not in ["sign","hex","end","guard","audio","travel","start","hire","food","upgrade","learn"]: mixer.fx("click")
+	if not in_battle and not modal and atlas.command_map(action,choice): return
 	match action:
+		"dispatch":
+			if modal=="war":
+				var pages := ceili(game.war.news.size()/float(panel.WarRoom.PER_PAGE))
+				atlas.news_page = clampi(atlas.news_page+choice,0,maxi(0,pages-1))
+			return
+		"locate":
+			if modal!="war" or choice<0 or choice>=6: return
+			open("")
+			atlas._select_site(choice)
+			atlas.follow = false
+			atlas.center = atlas.Geo.PLACES[choice]
+			atlas._bound()
+			return
 		"inventory":
 			if modal=="inventory": _back()
 			else: _open_pack(parts[1] if parts.size()>1 else "stash")
@@ -391,22 +410,9 @@ func command(key:String):
 			open("")
 			_pending()
 			return
-		"province":
-			if in_battle or modal or choice not in [0,1,2]: return
-			place = atlas.default_site(choice)
-			atlas.pace = 0
-			return
-		"pace":
-			if choice in [0,1,2]: atlas.pace = choice
-			return
 		"post":
 			if in_battle or modal: return
 			say(Campaign.Strategy.act(game, place, choice))
-		"site":
-			if choice < 0 or choice >= 16: return
-			place = choice
-			atlas.pace = 0
-			return
 		"rpg":
 			if modal != "hero" or parts.size() != 3 or hero < 0 or hero >= game.roster.size():
 				return
@@ -467,22 +473,11 @@ func command(key:String):
 			game.reset()
 			hero = 0
 			browse_spoils = false
-			place = 0
-			atlas.pace = 0
+			atlas.reset_map()
 			busy = 0
 			in_battle = false
-			travel_left = 0
 			transition = 0.38
 			open("")
-		"travel":
-			if place==game.strategy.position or in_battle or modal: return
-			travel_from = game.strategy.position
-			atlas.last_path = Campaign.Strategy.route(game,place,atlas.pace).get("path",[])
-			say(game.travel(place,atlas.pace))
-			if game.strategy.position == place:
-				atlas.pace = 0
-				travel_left = 1.0
-				mixer.fx("travel")
 		"rest":
 			say(game.rest())
 			transition = 0.38
@@ -504,7 +499,7 @@ func command(key:String):
 			say(game.resolve(choice))
 			open("")
 		"start":
-			if place>=6 or not game.contract(place).available or in_battle: return
+			if place<0 or place>=6 or not game.contract(place).available or in_battle: return
 			pledge = 0
 			champion = -1
 			if game.contract(game.location).kind=="final":
@@ -524,9 +519,10 @@ func command(key:String):
 				order = "attack" if order=="swap" else "swap"
 			return
 		"sign":
-			if place>=6: return
+			if place<0 or place>=6: return
 			var job := game.contract(place)
 			if not job.available or in_battle: return
+			atlas.pause()
 			fight.start(game.party(),job)
 			var oaths := game.oaths(champion)
 			if not game.take_oath(oaths[pledge].key,champion): return

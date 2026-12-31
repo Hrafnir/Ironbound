@@ -1,0 +1,166 @@
+extends RefCounted
+## The war room reads the same hourly snapshot as the atlas. Only the
+## six city links, the page controls and the close button receive clicks.
+const War = preload("res://war.gd")
+const INKS := [Color("bc4135"), Color("437ebd"), Color("d39b37")]
+const TINTS := [Color("ffa18a"), Color("8acfff"), Color("ffd983")]
+const EMBLEMS := ["crown", "axe", "day"]
+const PER_PAGE := 6
+
+
+static func render(h) -> void:
+	var w: Dictionary = h.g.war
+	h._box(Rect2(143, 68, 1314, 764))
+	h.icon("battle", 197, 110, 36)
+	h.tx("War room", 233, 122, 35, h.PALE, h.title, 285)
+	h.line(506, 96, 506, 126)
+	h.tx("Day %d   ·   %02d:00" % [1 + w.hour / 24, w.hour % 24], 534, 118, 21, h.GOLD, h.strong, 232)
+	var sieges := 0
+	for siege in w.sieges:
+		if siege:
+			sieges += 1
+	var report := "%d %s     ·     %d %s     ·     %d active %s" % [
+		w.battles, "battle" if w.battles == 1 else "battles",
+		w.captures, "capture" if w.captures == 1 else "captures",
+		sieges, "siege" if sieges == 1 else "sieges"]
+	h.tx(report, 781, 117, 19, h.TEXT, h.strong, 578, h.R)
+	h.rule(176, 143, 1248, true)
+	for i in 3:
+		_faction(h, w, i)
+	h.line(885, 302, 885, 794)
+	h.lozenge(885, 302, 3, h.BRASS)
+	h.lozenge(885, 794, 3, h.BRASS)
+	_cities(h, w)
+	_dispatches(h, w.news)
+
+
+static func _faction(h, w: Dictionary, faction: int) -> void:
+	var x := 176 + 421 * faction
+	var r := Rect2(x, 161, 406, 118)
+	var ink: Color = INKS[faction]
+	var tint: Color = TINTS[faction]
+	h.panel(r, Color("30342f"), h.NIGHT)
+	h.grad(r, Color(ink, 0.23), Color.TRANSPARENT, true)
+	h.frame(r, h.EDGE)
+	_standard(h, x + 47, 171, ink, EMBLEMS[faction])
+	h.tx(War.FACTIONS[faction], x + 96, 201, 26, h.PALE, h.title, 188)
+	h.icon("coin", x + 321, 192, 23)
+	h.tx(w.treasury[faction], x + 337, 199, 20, h.GOLD, h.strong, 49, h.R)
+	var cities := 0
+	var posts := 0
+	# Every mark stands for one location. The six cities precede the outposts.
+	for i in w.owners.size():
+		var mine: bool = w.owners[i] == faction
+		if mine:
+			if i < 6:
+				cities += 1
+			else:
+				posts += 1
+		var tile := Rect2(x + 97 + 18 * i + (5 if i >= 6 else 0), 248, 15, 7)
+		h.draw_rect(tile.grow(1), h.INK)
+		h.draw_rect(tile, tint if mine else Color("47453c"))
+	var count := "%d %s   ·   %d %s" % [cities, "city" if cities == 1 else "cities",
+		posts, "outpost" if posts == 1 else "outposts"]
+	h.tx(count, x + 97, 231, 18, h.TEXT, h.strong, 211)
+	h.tx("%d / %d" % [cities + posts, w.owners.size()], x + 318, 231, 17, tint, h.strong, 68, h.R)
+
+
+static func _standard(h, x: int, y: int, ink: Color, emblem: String) -> void:
+	# A stitched, pointed pennant on a brass spar.
+	for layer in [[0, h.BRASS], [2, ink.darkened(0.22)], [5, ink.lightened(0.28)], [6, ink]]:
+		var inset: int = layer[0]
+		var a: int = 30 - inset
+		var b: int = y + 72 - inset
+		h.draw_colored_polygon(PackedVector2Array([Vector2(x - a, y), Vector2(x + a, y),
+			Vector2(x + a, b), Vector2(x, b + a * 0.66), Vector2(x - a, b)]), layer[1])
+	h.grad(Rect2(x - 23, y, 46, 64), Color("0a070655"), Color.TRANSPARENT)
+	h.line(x - 34, y + 1, x + 34, y + 1, h.BRASS, 3)
+	h.lozenge(x - 35, y + 1, 4)
+	h.lozenge(x + 35, y + 1, 4)
+	h.icon(emblem, x, y + 36, 37)
+	h.lozenge(x, y + 69, 4, h.GOLD)
+
+
+static func _cities(h, w: Dictionary) -> void:
+	h.tx("Cities", 176, 326, 26, h.PALE, h.title, 114)
+	h.tx("Select to locate", 288, 325, 17, h.MUTED, h.body, 165)
+	h.tx("Garrison", 463, 325, 17, h.GOLD, h.strong, 95, h.C)
+	h.tx("Stores", 571, 325, 17, h.GOLD, h.strong, 88, h.C)
+	h.tx("Siege", 673, 325, 17, h.GOLD, h.strong, 141, h.C)
+	for site in 6:
+		var y := 346 + site * 76
+		var faction: int = w.owners[site]
+		var tint: Color = TINTS[faction]
+		var siege: Dictionary = w.sieges[site]
+		var r := Rect2(176, y, 684, 67)
+		var hint := "Locate %s on the map." % War.NAMES[site]
+		if siege:
+			hint += "   %s attacks with %d strength." % [War.FACTIONS[siege.faction], siege.strength]
+		var over: bool = h.hot(r, "locate/%d" % site, hint)
+		h.panel(r, Color("454c41") if over else Color("2b302c"), Color("1b201e"))
+		h.grad(r, Color(INKS[faction], 0.17), Color.TRANSPARENT, true)
+		h.frame(r, h.GOLD if over else h.EDGE)
+		var art := Rect2(184, y + 8, 115, 51)
+		h.scene_art(site, art)
+		h.frame(art, h.GOLD if over else h.BRASS)
+		h.tx(War.NAMES[site], 314, y + 28, 21, h.PALE, h.title, 143)
+		h.lozenge(319, y + 46, 4, tint)
+		h.tx(War.FACTIONS[faction], 330, y + 52, 16, tint, h.strong, 125)
+		_value(h, 510, y, w.garrison[site], 120)
+		_value(h, 615, y, w.stock[site], 60)
+		if siege:
+			var enemy: Color = TINTS[siege.faction]
+			h.tx("%s  %d%%" % [War.FACTIONS[siege.faction].trim_prefix("The "), siege.progress],
+				673, y + 32, 17, enemy, h.strong, 141, h.C)
+			h.bar(683, y + 44, 121, 6, siege.progress, 100, enemy)
+		else:
+			h.tx("Clear", 673, y + 40, 18, h.MUTED, h.body, 141, h.C)
+		h.icon("pin", 835, y + 34, 23, Color.WHITE if over else Color("c0baac"))
+
+
+static func _value(h, x: int, y: int, value: int, limit: int) -> void:
+	var low := value * 5 < limit
+	h.tx(value, x - 40, y + 32, 20, h.CORAL if low else h.PALE, h.strong, 80, h.C)
+	h.bar(x - 36, y + 44, 72, 6, value, limit, h.CORAL if low else h.MINT)
+
+
+static func _dispatches(h, news: Array) -> void:
+	var pages := maxi(1, ceili(float(news.size()) / PER_PAGE))
+	var page := clampi(h.ui.atlas.news_page, 0, pages - 1)
+	h.icon("quill", 925, 316, 27)
+	h.tx("Dispatches", 951, 326, 26, h.PALE, h.title, 191)
+	h.button(Rect2(1167, 296, 92, 39), "dispatch/-1", "Newer", "", false, page > 0, "Newer dispatches", 17)
+	h.tx("%d / %d" % [page + 1, pages], 1263, 322, 17, h.GOLD, h.strong, 65, h.C)
+	h.button(Rect2(1332, 296, 92, 39), "dispatch/1", "Older", "", false, page + 1 < pages, "Older dispatches", 17)
+	if news.is_empty():
+		h.tx("No dispatches have arrived.", 913, 388, 19, h.MUTED, h.body, 500)
+		return
+	var first := page * PER_PAGE
+	var count := mini(news.size() - first, PER_PAGE)
+	h.line(921, 361, 921, 361 + 76 * (count - 1), h.EDGE)
+	for row in count:
+		var y := 346 + 76 * row
+		var entry: String = news[first + row]
+		var parts := entry.split("   ", false, 1)
+		var stamp: String = parts[0] if parts.size() == 2 else "Field report"
+		var text: String = parts[1] if parts.size() == 2 else entry
+		var top: bool = first + row == 0
+		h.lozenge(921, y + 15, 6, h.GOLD if top else h.BRASS)
+		if not top:
+			h.lozenge(921, y + 15, 3, h.NIGHT)
+		h.tx(stamp, 942, y + 20, 16, h.GOLD if top else h.MUTED, h.strong, 470)
+		_lines(h, text, y + 44)
+
+
+# Reserve two baselines for each report so long names never displace a row.
+static func _lines(h, text: String, y: int) -> void:
+	var first := ""
+	for word in text.split(" ", false):
+		var more := first + " " + word if first else word
+		if first and h.body.get_string_size(more, h.L, -1, 18).x > 480:
+			break
+		first = more
+	h.tx(first, 942, y, 18, h.TEXT, h.body, 480)
+	var tail := text.substr(first.length()).strip_edges()
+	if tail:
+		h.tx(tail, 942, y + 21, 18, h.TEXT, h.body, 480)

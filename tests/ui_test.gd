@@ -90,12 +90,17 @@ func _run():
 	await _click("accept")
 	if m.modal=="event": await _click("resolve/0")
 	await _click("site/3")
+	var expected_day:int = m.game.day+m.atlas._plan().days
 	await _click("travel")
-	await create_timer(1.1).timeout
-	assert(m.game.location==3 and m.game.day==3)
+	for step in 600:
+		if m.atlas.caught: m.command("contact/2")
+		if not m.game.march.moving: break
+		if not m.atlas.running: m.command("play")
+		m.atlas.advance(0.25)
+	assert(m.game.march.site==3 and m.game.day==expected_day)
 	await _click("camp")
 	await _click("rest")
-	assert(m.game.day==4)
+	assert(m.game.day==expected_day+1)
 	await _click("log")
 	await _click("back")
 	await _click("menu")

@@ -38,9 +38,12 @@ func _economy():
 	g.buy_food()
 	assert(g.food == 46 and g.gold == left - 27)
 	g.roster[0].hp = 10
+	var quote := Campaign.Strategy.route(g, 1)
 	g.travel(1)
+	assert(g.war.hour == quote.hours and g.march.site == 1)
 	assert(g.food == 42 and g.day == 2 and g.roster[0].hp == 14)
 	g.rest()
+	assert(g.war.hour == quote.hours + 24)
 	assert(g.day == 3 and g.roster[0].hp == 32)
 	assert(not g.recruit_offer(1).available)
 	g.reset()
@@ -188,13 +191,21 @@ func _injuries():
 func _progress():
 	for choice in [0,1]:
 		var g := Campaign.new()
+		# Test both story branches with the same patrons, even if
+		# another faction would capture Grey Abbey in a different campaign.
+		g._seed = 441
+		g.war = Campaign.War.fresh(g._seed)
 		var branch := 0
 		var basic_armor: int = g.roster[0].armor
 		var basic_power: int = g.roster[0].power
 		for town in [0,2,4,3,1]:
 			g.travel(town)
 			assert(g.contract(town).available)
+			var patron:String = Campaign.War.FACTIONS[g.war.owners[town]]
+			var standing:int = g.reputation[patron]
+			assert(g.contract(town).faction == patron)
 			g.finish_battle(_report(g, "victory"))
+			assert(g.reputation[patron] == mini(3, standing + 1))
 			assert(g.status == "active")
 			if not g.event.is_empty():
 				assert(g.event.options.size() == 2)
@@ -302,6 +313,7 @@ func _expeditions(count: int):
 	for sample in count:
 		var g := Campaign.new()
 		g._seed = sample + 1
+		g.war = Campaign.War.fresh(g._seed)
 		for town in [0, 2, 4, 3, 1, 5]:
 			if g.status != "active":
 				break

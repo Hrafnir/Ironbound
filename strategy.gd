@@ -2,12 +2,11 @@ extends RefCounted
 ## The six towns keep their existing IDs and contract/merchant tables. The
 ## position in this ledger can also point to a frontier post (IDs 6–15).
 const PROVINCES := ["The Valley", "Highlands", "Tidelands"]
-const FIRST := [0,6,11,16]
 const LIMIT := 3
-const PACES := ["Road", "Escort", "Forced"]
+const PACES := ["March", "Escort", "Forced"]
 const POSTS := [
 	{"name":"Crow Tower","type":"Watchtower","icon":"high","desc":"Ravens fly from the old tower. The watch knows every raider trail in the valley.",
-		"pledge":"Hire outriders","cost":42,"effect":"−20 points of ambush risk on every journey",
+		"pledge":"Hire outriders","cost":42,"effect":"Bandits must get 20 steps closer to attack",
 		"service":"Scout the enemy","fee":10,"benefit":"+8 accuracy next battle","stat":"skill","bonus":8},
 	{"name":"Pinefall","type":"Logging camp","icon":"axe","desc":"Winter timber lies stacked beside the road. The foresters need armed drovers.",
 		"pledge":"Lease the sawmill","cost":42,"effect":"+6 gold at the end of each day",
@@ -19,7 +18,7 @@ const POSTS := [
 		"pledge":"Retain the captain","cost":72,"effect":"+4 defense for all mercenaries in battle",
 		"service":"Fit spare plates","fee":16,"benefit":"+8 armor next battle","stat":"armor","bonus":8},
 	{"name":"The Narrows","type":"Mountain pass","icon":"move","desc":"Muleteers lead pack trains through a cleft in the ridge. Their paths bypass the toll road.",
-		"pledge":"Secure the pass","cost":52,"effect":"Cross provinces 1 day faster (minimum 1)",
+		"pledge":"Secure the pass","cost":52,"effect":"Save up to 24 h when crossing regions",
 		"service":"Drill with hunters","fee":12,"benefit":"+15% critical chance next battle","stat":"crit","bonus":15},
 	{"name":"Lantern Rock","type":"Beacon","icon":"star","desc":"The beacon keeper records every sail entering the inlet. The port pays for proof of a kill.",
 		"pledge":"Fly the port flag","cost":60,"effect":"+25 gold for each victorious battle",
@@ -36,12 +35,6 @@ const POSTS := [
 	{"name":"Saint’s Rest","type":"Wayside shrine","icon":"hp","desc":"Healers in the shell of the old chapel still keep their vow to tend the wounded.",
 		"pledge":"Fund the healers","cost":82,"effect":"+1 health per round for all in battle",
 		"service":"Dress wounds","fee":19,"benefit":"Heal up to 24 health per mercenary"},
-]
-# Undirected roads. Each entry holds two endpoints, a risk, and optional days.
-const ROADS := [
-	[0,1,0],[0,2,0],[0,3,0],[0,4,0],[1,2,0],[1,3,0],[3,4,0],[3,5,0],[4,5,0],[2,5,0,2],
-	[1,9,8],[3,10,15],[5,10,25],[9,6,10],[9,10,15],[6,7,8],[7,8,14],[8,10,9],[7,9,19],
-	[2,11,8],[4,13,10],[4,15,14],[11,12,12],[11,14,6],[12,13,8],[12,14,15],[13,15,12],[14,15,9],
 ]
 
 static func fresh(town:int = 0) -> Dictionary:
@@ -71,60 +64,13 @@ static func site(g, i:int) -> Dictionary:
 	return g.sites[i] if i<6 else POSTS[i-6]
 
 static func here(g) -> String:
-	return site(g, g.strategy.position).name
+	return site(g, g.march.site).name if g.march.site>=0 else "Open country"
 
-# Dijkstra selects a short road, preferring safer links on ties. An escort
-# minimizes the toll instead, since guides charge more on dangerous links.
-static func _path(start:int, dest:int, escort:bool) -> Dictionary:
-	var costs := {start:0}
-	var open := [start]
-	var previous := {}
-	while open:
-		var i:int = open[0]
-		for n in open:
-			if costs[n] < costs[i]: i = n
-		open.erase(i)
-		if i == dest: break
-		for edge in ROADS:
-			if i != edge[0] and i != edge[1]: continue
-			var other:int = edge[0]+edge[1]-i
-			var days:int = edge[3] if edge.size()>3 else 1
-			var cost:int = costs[i]+days*(16 if escort else 1000)+edge[2]
-			if cost >= costs.get(other,100000): continue
-			costs[other] = cost
-			previous[other] = [i,days,edge[2]]
-			if other not in open: open.append(other)
-	var path := [dest]
-	var days := 0
-	var danger := 0
-	while path[0] != start:
-		var edge:Array = previous[path[0]]
-		path.push_front(edge[0])
-		days += edge[1]
-		danger += edge[2]
-	return {"path":path,"days":days,"risk":danger}
-
+# Campaign exposes March to avoid a circular preload. The map and synchronous
+# callers use the same terrain path, fractional day, escort fee and ration rules.
 static func route(g, dest:int, mode:int = 0) -> Dictionary:
-	var s:Dictionary = g.strategy
-	var start:int = s.position
-	if dest < 0 or dest >= 16 or mode not in [0,1,2] or dest == start: return {}
-	var plan := _path(start,dest,mode==1)
-	var days:int = plan.days
-	if 10 in s.pacts and province(start) != province(dest): days = maxi(1,days-1)
-	if mode == 2: days = maxi(1,days-1)
-	var risk:int = clampi(plan.risk + (25 if mode==2 else 0) - (20 if 6 in s.pacts else 0),0,65)
-	var toll:int = 8*days + ceili(plan.risk*0.5) if mode==1 else 0
-	var meals:int = g.roster.size()
-	if mode == 2: meals = ceili(meals*0.5)
-	plan.days = days
-	plan.risk = 0 if mode==1 else risk
-	plan.toll = toll
-	plan.meals = meals
-	plan.healing = 0 if mode==2 else (9 if 14 in s.pacts else 4)
-	plan.gold = days*g.wages()+toll
-	plan.food = meals*days
-	plan.short = g.gold < plan.gold-(days-1)*(6 if 7 in s.pacts else 0) or g.food < plan.food-(days-1)*(2 if 12 in s.pacts else 0)
-	return plan
+	if dest<0 or dest>=g.March.Geo.PLACES.size(): return {}
+	return g.March.plan(g,g.March.Geo.PLACES[dest],mode,dest)
 
 static func daily(g) -> void:
 	var s:Dictionary = g.strategy
@@ -141,29 +87,22 @@ static func cargo(g) -> String:
 	var post:Dictionary = POSTS[s.freight-6]
 	return "%s by day %d · %d gold"%[g.sites[post.delivery].name,s.deadline,post.pay+(50 if 13 in s.pacts else 0)]
 
+# Resolve an uninterrupted journey for simulations. Interactive travel drives
+# March.tick directly so it can pause for encounters and changes of orders.
 static func travel(g, dest:int, mode:int = 0) -> String:
-	if not g._blocked().is_empty(): return g._blocked()
-	var plan := route(g,dest,mode)
-	if not plan: return "No journey selected."
-	if g.gold < plan.toll: return "Not enough gold for an escort."
+	if dest<0 or dest>=g.March.Geo.PLACES.size(): return "No journey selected."
+	var reason:String = g.March.start(g,g.March.Geo.PLACES[dest],mode,dest)
+	if reason: return reason
+	var notices := PackedStringArray()
+	for hour in g.march.hours:
+		var message:String = g.March.tick(g)
+		if message: notices.append(message)
+		if not g.march.moving or g._blocked(): break
+	return " ".join(notices)
+
+static func arrive(g,dest:int)->String:
 	var s:Dictionary = g.strategy
-	var start:int = s.position
-	var seed_value:int = g._seed + g.day*173 + start*997 + dest*89
-	var freight:int = s.freight
-	g.gold -= plan.toll
 	var warnings := ""
-	for d in plan.days:
-		g.food += g.roster.size()-plan.meals
-		warnings += g._day(plan.healing,0)
-		if g.status != "active": return "The company disbanded on the road." + warnings
-	var rng := RandomNumberGenerator.new()
-	rng.seed = seed_value
-	if rng.randi_range(1,100) <= plan.risk:
-		for member in g.roster: member.hp = maxi(1,member.hp-8)
-		g._spirits(-6)
-		g._end_check()
-		if g.status != "active": return "The company scattered after an ambush."
-		warnings += " Ambush! −8 health each, −6 morale."
 	s.position = dest
 	if dest < 6:
 		g.location = dest
@@ -172,22 +111,20 @@ static func travel(g, dest:int, mode:int = 0) -> String:
 		g.fame += 2
 		warnings += " New post! +2 renown."
 	g._restock()
-	if freight != -1 and s.freight == -1:
-		warnings += " Cargo overdue. Bond lost."
-	elif s.freight != -1 and POSTS[s.freight-6].delivery == dest:
+	if s.freight != -1 and POSTS[s.freight-6].delivery == dest:
 		var pay:int = POSTS[s.freight-6].pay+(50 if 13 in s.pacts else 0)
 		g.gold += pay
 		s.freight = -1
 		s.deadline = 0
 		warnings += " Cargo delivered! +%d gold."%pay
-	return g._note("Reached %s in %d %s."%[here(g),plan.days,"day" if plan.days==1 else "days"]+warnings)
+	return g._note("Reached %s."%site(g,dest).name+warnings)
 
 # A pact binds one of three slots until released. Services are independent,
 # with local cooldowns and only one special preparation per battle.
 static func reason(g, i:int, choice:int) -> String:
 	var s:Dictionary = g.strategy
 	if not g._blocked().is_empty(): return g._blocked()
-	if i != s.position or i < 6 or i >= 16 or choice not in [0,1]: return "Visit the post first"
+	if i != g.march.site or i < 6 or i >= 16 or choice not in [0,1]: return "Visit the post first"
 	var post:Dictionary = POSTS[i-6]
 	if choice == 0:
 		if i in s.pacts: return ""

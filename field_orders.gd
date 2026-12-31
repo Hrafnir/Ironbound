@@ -51,7 +51,12 @@ static func _order(w:Dictionary, seed_value:int, target:int, site:int, mode:Stri
 	if mode=="siege": difficulty = maxi(2,difficulty)
 	var assault:bool = mode=="siege" and enemy.kind=="garrison"
 	var title:String = "Attack on "+enemy.name
-	if mode=="clash": title = "Battle near "+War.NAMES[site]
+	if mode=="clash":
+		# Keep the original six loot pools, seeds and saved operation titles.
+		# New battles across the border take their names from local landmarks.
+		var at:Vector2 = ally.pos.lerp(enemy.pos,0.5)
+		var landmark := War.nearest(at) if at.x<0 or at.y<0 else site
+		title = "Battle near "+War.NAMES[landmark]
 	if mode=="siege": title = ("Assault on " if assault else "Defense of ")+War.NAMES[site]
 	var pay:int = 28 + difficulty*14
 	var fame:int = 2 + difficulty

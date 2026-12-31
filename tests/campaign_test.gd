@@ -10,7 +10,7 @@ func _init() -> void:
 	if not OS.is_debug_build() or DisplayServer.get_name() != "headless":
 		quit(1)
 		return
-	var passed = _economy() and _resume() and _oaths() and _injuries() and _camp_events() and _progress() and _morale()
+	var passed = _economy() and _resume() and _oaths() and _injuries() and _finite() and _camp_events() and _progress() and _morale()
 	if passed and OS.get_cmdline_user_args().has("--balance"):
 		passed = _expeditions(48)
 	if FileAccess.file_exists(path):
@@ -162,7 +162,9 @@ func _oaths():
 	var final := Campaign.new()
 	final.fame = 60
 	final.travel(5)
-	assert(final.oaths().size() == 1 and not final.take_oath("mercy"))
+	assert(final.march.site == 5 and not final.contract(5).available and not final.take_oath("none"))
+	final.plot.step = 8
+	assert(final.contract(5).available and final.oaths().size() == 1 and not final.take_oath("mercy"))
 	return true
 
 
@@ -177,6 +179,8 @@ func _injuries():
 	assert(g.roster[0].hp == 20 and g.roster[0].points == 0)
 	g.learn(1, "parry")
 	assert(g.roster[0].traits == ["oak"])
+	g.travel(2)
+	assert(g.contract(2).available)
 	g.finish_battle(_report(g, "retreat", [1]))
 	assert(g.roster.size() == 3 and g.fallen[0].name == "Ivar")
 	for i in g.sites.size():
@@ -185,6 +189,34 @@ func _injuries():
 	g.reset()
 	assert(g.load_game(path))
 	assert(g.roster.size() == 3 and g.fallen.size() == 1)
+	return true
+
+
+func _finite():
+	var g := Campaign.new()
+	# A first victory elsewhere cannot reveal the purse at Stoneford.
+	g.travel(2)
+	assert(g.contract(2).available)
+	g.finish_battle(_report(g,"victory"))
+	assert(not g.event and g._chapter == 0 and g.plot.step == 0 and not g.contract(2).available)
+	g.travel(0)
+	g.finish_battle(_report(g,"victory"))
+	assert(g.event.title == "The Stitched Purse" and g.plot.step == 1)
+	g.resolve(0)
+	assert(not g.contract(0).available)
+	g.travel(2)
+	assert(g.contract(2).available and g.contract(2).kind=="raid")
+	g.finish_battle(_report(g,"victory"))
+	if g.event: g.resolve(0)
+	assert(g._wins[2]==2 and g.contract(2).kind=="cleared" and not g.contract(2).available)
+	var done := g._save_data().duplicate(true)
+	assert(not g.take_oath("none"))
+	g.finish_battle(_report(g,"victory"))
+	assert(g._save_data()==done)
+	g.travel(0)
+	assert(not g.contract(0).available)
+	g.plot.step = 3
+	assert(g.contract(0).available and g.contract(0).kind=="hold")
 	return true
 
 
@@ -225,13 +257,15 @@ func _progress():
 		else:
 			assert(g.roster[0].power == basic_power + 1 and g.upgrade_cost(1,"weapon") == 33)
 		g.travel(5)
+		assert(g.march.site==5 and g.plot.step==1 and not g.contract(5).available)
+		g.plot.step = 8
 		assert(g.contract(5).available and g.contract(5).kind == "final")
 		g.recruit()
 		var extra: Dictionary = g.roster.back()
 		assert(extra.level == 3 and extra.points == 2)
 		assert(extra.armor == Campaign.PEOPLE[extra.portrait][4] + (5 if choice == 0 else 0))
 		g.finish_battle(_report(g, "victory"))
-		assert(g.status == "won" and not g.contract(5).available)
+		assert(g.status == "won" and g.plot.step == 9 and not g.contract(5).available)
 		var final_day := g.day
 		g.travel(2)
 		assert(g.day == final_day)
@@ -244,8 +278,10 @@ func _camp_events():
 		g.upgrade(2,"weapon")
 		g.upgrade(2,"weapon")
 		g.finish_battle(_report(g,"victory",[1]))
-		assert(not g.event.has("kind"))
+		assert(g.event.title=="The Stitched Purse" and not g.event.has("kind"))
 		g.resolve(0)
+		g.travel(2)
+		assert(g.contract(2).available)
 		var health: int = g.roster[0].hp
 		g.finish_battle(_report(g,"retreat"))
 		assert(g.event.kind == "wound" and g.event.member == 1 and g.event.desc.length() < 170)
@@ -303,8 +339,8 @@ func _morale():
 	return true
 
 
-# Optional balancing tool. Use real contracts, upkeep, casualties and battle AI.
-# The company keeps two days' pay in reserve and takes the shortest safe route.
+# Compare the same six town battles using real upkeep, casualties and battle AI.
+# Skip the separate story missions only after verifying the final gate.
 func _expeditions(count: int):
 	var victories := [0, 0, 0, 0, 0, 0]
 	var purse := 0
@@ -337,10 +373,13 @@ func _expeditions(count: int):
 					if g.gold > g.upgrade_cost(s.id, slot) + g.wages() * 2 and s[slot + "_level"] == 1:
 						g.upgrade(s.id, slot)
 			if town == 5:
+				assert(g.march.site==5 and g.fame>=60 and not g.contract(5).available)
+				g.plot.step = 8
 				purse += g.gold
 				days += g.day
+			assert(g.contract(town).available)
 			var f := Combat.new()
-			f.start(g.party(), g.contract(town))
+			f.start(g.quest_party(town), g.contract(town))
 			while f.result == "" and f.round_no <= 30:
 				for i in g.roster.size():
 					for step in 3:

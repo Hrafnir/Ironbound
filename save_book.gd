@@ -31,8 +31,8 @@ static func describe(g:Campaign) -> Dictionary:
 	var banner := 2
 	if b:
 		var field:bool = b.kind=="field"
-		heading = b.operation.name if field else g.contract(g.location).name
-		art = b.operation.site if field else g.location
+		heading = b.operation.name if field else g.current_job().name
+		art = b.operation.site if field else g.current_job().get("region",g.location)
 		if field:
 			if b.operation.mode=="siege": banner = 3
 			elif "caravan" in [b.operation.ally_kind,b.operation.enemy_kind]: banner = 1

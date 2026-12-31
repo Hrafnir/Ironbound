@@ -14,13 +14,13 @@ func _init():
 	if not OS.is_debug_build() or DisplayServer.get_name()!="headless":
 		quit(1)
 		return
-	var success = _opening() and _orders() and _fortress() and _integrity()
+	var success = _opening() and _orders() and _fortress() and _integrity() and _migration() and _territories()
 	var cases := 24 if OS.get_cmdline_user_args().has("--long") else 4
 	for i in cases:
 		if not success: break
 		success = _campaign(441+i*37019)
 	if success:
-		print("PASS  War · %d x 30 days, %d battles, %d captures, %d reconquests, %d returns from exile, %d deliveries, %d raids. Siege aid, prisoners, routing and save continuity verified."%[cases,battles,captures,reversals,returns,deliveries,raids])
+		print("PASS  War · %d x 30 days, %d battles, %d captures, %d reconquests, %d returns from exile, %d deliveries, %d raids. Siege aid, prisoners, frontier trade and claims, routing and save migration verified."%[cases,battles,captures,reversals,returns,deliveries,raids])
 	quit(0 if success else 1)
 
 func _opening():
@@ -76,7 +76,7 @@ func _orders():
 	var p := War.party(w,7)
 	assert(War.dispatch(w,p.id,0) and p.action=="relief")
 	assert(War.dispatch(w,p.id,3) and p.action=="assault")
-	assert(not War.dispatch(w,30,1) and not War.dispatch(w,11,0))
+	assert(not War.dispatch(w,War.COLUMNS.size()+1,1) and not War.dispatch(w,11,0))
 	War.scatter(w,p.id,8)
 	assert(not War.dispatch(w,p.id,0) and p.strength==0)
 	for i in 7:
@@ -121,16 +121,87 @@ func _integrity():
 		if i==17:
 			other = bytes_to_var(var_to_bytes(w))
 			assert(War.valid(other))
-	for key in ["hour","rng","news","owners","parties","stock","sieges","garrison","treasury"]:
+	for key in ["hour","rng","frontier_rng","news","owners","parties","stock","sieges","garrison","treasury"]:
 		var broken := w.duplicate(true)
 		broken.erase(key)
 		assert(not War.valid(broken))
-	for bad in [{"strength":-1},{"target":16},{"enemy":400},{"pos":Vector2(NAN,NAN)},{"route":[]},{"action":"bogus"},{"id":77},{"fight":12},{"faction":-1}]:
+	for bad in [{"strength":-1},{"target":40},{"home":40},{"hunt":0},{"pos":Geo.ORIGIN-Vector2.ONE},{"route":PackedVector2Array([Geo.LIMIT+Vector2.ONE])},{"enemy":400},{"pos":Vector2(NAN,NAN)},{"route":[]},{"action":"bogus"},{"id":77},{"fight":12},{"faction":-1}]:
 		var broken := w.duplicate(true)
 		broken.parties[0].merge(bad,true)
 		assert(not War.valid(broken))
 	w.sieges[0] = {"progress":-1}
 	assert(not War.valid(w))
+	return true
+
+func _migration():
+	# Import before and during the Stoneford clash and Brookstead siege.
+	for elapsed in [0,1,7,27]:
+		var old := War.fresh(441)
+		for tick in elapsed: War.tick(old)
+		old.parties.resize(War.LEGACY_PARTIES)
+		old.owners.resize(War.LEGACY_SITES)
+		old.erase("frontier_rng")
+		var expanded:Dictionary = bytes_to_var(var_to_bytes(old))
+		assert(not War.valid(old) and War.expand_legacy(expanded) and War.valid(expanded))
+		assert(expanded.parties.slice(0,17)==old.parties and expanded.owners.slice(0,16)==old.owners)
+		for key in old:
+			if key not in ["parties","owners"]: assert(old[key]==expanded[key])
+		var saved := expanded.duplicate(true)
+		assert(War.expand_legacy(expanded) and saved==expanded)
+		if elapsed==0: assert(expanded==War.fresh(441))
+		for invalid in [{"target":19},{"pos":Vector2(-320,300)},{"hunt":18}]:
+			var broken := old.duplicate(true)
+			broken.parties[7].merge(invalid,true)
+			assert(not War.expand_legacy(broken) and broken.owners.size()==16 and broken.parties.size()==17)
+	return true
+
+func _territories():
+	var w := War.fresh(441)
+	assert(w.owners.size()==40 and w.parties.size()==38 and War.NAMES.size()==Geo.PLACES.size())
+	for area in range(1,4):
+		var kinds := {}
+		for p in w.parties:
+			if War.district(p)!=area: continue
+			assert(p.home in War.posts(area) and p.target in War.posts(area))
+			kinds[p.kind] = true
+		assert(kinds.size()==4)
+	# The twenty-four border posts yield at most six extra coins each cycle.
+	var books := w.duplicate(true)
+	War._accounts(books)
+	var tax := 0
+	for faction in 3: tax += books.treasury[faction]-w.treasury[faction]
+	var upkeep := 0
+	for site in 6:
+		if books.garrison[site]>w.garrison[site]: upkeep += 4
+	assert(tax+upkeep in range(69,75))
+	var flags := [0,0,0,0]
+	var changes := {}
+	for hour in 360:
+		var previous:Array = w.owners.duplicate()
+		War.tick(w)
+		for p in w.parties:
+			var area := War.district(p)
+			if not area: continue
+			if p.fight: flags[area] |= 1
+			if p.action=="deliver" and p.strength and not p.cargo and p.wait: flags[area] |= 2
+			if p.action=="raid" and p.hunt>0: flags[area] |= 4
+			if p.target>=16 and w.owners[p.target]!=previous[p.target]:
+				flags[area] |= 8
+				changes[p.target] = true
+	assert(flags==[0,15,15,15] and changes.size()>=12,"Frontier activity: %s, %d claims"%[flags,changes.size()])
+	# Player orders, supply and occupation beyond the original boundaries.
+	w = War.fresh(11)
+	var company := War.party(w,34)
+	assert(War.dispatch(w,company.id,39) and company.action=="claim")
+	assert(not War.dispatch(w,company.id,40) and not War.support(w,40,company.faction,1))
+	var money:int = w.treasury[company.faction]
+	assert(War.support(w,39,company.faction,9) and w.treasury[company.faction]==money+9)
+	for p in w.parties:
+		if p.id!=company.id: War.scatter(w,p.id,120)
+	for hour in 115:
+		War.tick(w)
+		if w.owners[39]==company.faction: break
+	assert(w.owners[39]==company.faction and War.valid(w))
 	return true
 
 func _campaign(seed_value:int):

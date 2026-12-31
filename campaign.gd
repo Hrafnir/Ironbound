@@ -2,6 +2,8 @@ extends RefCounted
 ## Ironbound. All campaign mutations happen here, outside the tactical board.
 ## Pass party() by value into the battle. Only finish_battle() commits casualties.
 
+const Winter = preload("res://winter.gd")
+var plot:Dictionary
 const Combat = preload("res://combat.gd")
 const Catalog = preload("res://catalog.gd")
 const Armory = preload("res://armory.gd")
@@ -24,35 +26,34 @@ const SITES := [
 	{"name":"Wolfscar", "type":"Fortress", "faction":CROWN, "desc":"From his old border keep, the Jarl demands a son from every farm in the valley."},
 ]
 
-# Each site has two alternating commissions. First victory in a new town
-# pays extra renown, so the shortest road to the fortress also involves travel.
+# The victory count points at the next unwon job. Completed boards stay empty.
 const JOBS := [
 	[
-		["Bridge Watch", "Bandits demand a toll in blood at the bridge. Clear the road before the grain wagons arrive.", "hunt", 1],
-		["The Last Watch", "The bailiff has gone for reinforcements. Hold the river gate for five rounds.", "hold", 2],
+		["Bridge Watch", "A grain cart came back empty. Drive the toll gang off the bridge and search their purse.", "hunt", 1],
+		["The Last Watch", "Collectors came for the copied ledger. Hold the river gate while the bailiff hides it.", "hold", 2],
 	],
 	[
-		["The Black Helms", "The Jarl's men have taken the miners hostage. Kill their leader before he seals the shaft.", "raid", 4],
-		["Under the Crag", "The night watch has vanished. Wipe out the band camped by the forge.", "hunt", 4],
+		["The Black Helms", "Soldiers took the miners who dug the prison channel. Kill their captain before he seals the shaft.", "raid", 4],
+		["Under the Crag", "The missing watchmen forged prison shackles. Clear the forge and lead them home.", "hunt", 4],
 	],
 	[
 		["The Last Harvest", "The farmers are fleeing with their seed grain. Hold for five rounds as the wagons escape.", "hold", 1],
 		["The Tithe", "A false bailiff has come for the last of the cattle. Kill him before he reaches the farm.", "raid", 2],
 	],
 	[
-		["Grave Robbers", "Pilgrims fear the path across the marsh. Hunt down the grave robbers who prey on them.", "hunt", 2],
-		["The Vesper Bell", "The sisters are carrying the wounded out the back. Hold the abbey gate for five rounds.", "hold", 3],
+		["Grave Robbers", "The sisters buried empty coffins for the tax collectors. Clear the graveyard so they can show you.", "hunt", 2],
+		["The Vesper Bell", "The sisters are smuggling witnesses out in the laundry carts. Hold the gate for five rounds.", "hold", 3],
 	],
 	[
 		["Salt in the Wound", "The winter catch sits chained in port. Kill the officer who commands the Jarl's blockade.", "raid", 2],
-		["False Lights", "A false beacon has lured a ship onto the rocks. Hunt down the wreckers.", "hunt", 2],
+		["False Lights", "A grain ship ran aground under a false beacon. Stop the wreckers before they burn the cargo rolls.", "hunt", 2],
 	],
 	[
 		["Siege of Wolfscar", "Cut a path to the prison tower. Kill the Jarl and his entire guard to free the valley.", "final", 5],
 	],
 ]
 
-# The siege is a one-time contract. These jobs cycle only if the player
+# The siege is a one-time contract. Two final jobs open if the player
 # chooses to keep the company together after freeing the prisoners.
 const WOLFSCAR_PATROLS := [
 	["Tracks in the Ash", "The Jarl's stragglers are hunting freed prisoners. Track them down in the pass.", "hunt", 4],
@@ -63,7 +64,7 @@ const WOLFSCAR_PATROLS := [
 # name | origin | weapon | health | armor | skill | defense | power | spirit | wage | bio
 const PEOPLE := [
 	["Ivar", "Housecarl", "sword", 51, 20, 74, 13, 1, 4, 6, "He broke his oath when the Jarl ordered him to burn Brookstead."],
-	["Runa", "Huntress", "bow", 42, 10, 77, 7, 2, 1, 5, "She learned the bow hunting reindeer. Her brother lies in chains at Wolfscar."],
+	["Runa", "Huntress", "bow", 42, 10, 77, 7, 2, 1, 5, "She learned the bow hunting reindeer with Egil. He vanished on the night the grain carts came."],
 	["Torvald", "Shipwright", "axe", 55, 14, 69, 6, 4, 6, 6, "He hewed the keel of the Jarl's ship. Now he means to sink it."],
 	["Leif", "Shepherd", "spear", 45, 12, 73, 10, 1, -5, 4, "He first raised a spear to save his sister from a wolf."],
 	["Signe", "Gate Guard", "sword", 52, 20, 76, 12, 2, 4, 6, "She held the west gate alone all night. They dismissed her for letting refugees in."],
@@ -141,6 +142,7 @@ func reset() -> void:
 	food = 28
 	fame = 0
 	morale = 72
+	plot = Winter.fresh()
 	strategy = Strategy.fresh()
 	location = 0
 	roster = []
@@ -172,7 +174,7 @@ func reset() -> void:
 		_enlist(i)
 	stash = _issue(Catalog.reserve())
 	_restock()
-	_note("The Grey Wolves swear to free the prisoners at Wolfscar. Earn 60 renown to rally the valley.")
+	_note("The Grey Wolves swear to find Egil and the missing carters. Start with Bridge Watch at Stoneford.")
 
 
 func _soldier(face: int) -> Dictionary:
@@ -250,9 +252,7 @@ func goal() -> String:
 		return "The Grey Wolves have disbanded."
 	if _wins[5] > 0:
 		return "Relics recovered · %d / %d" % [trophies.size(), Catalog.TROPHIES.size() * 2]
-	if fame >= REQUIRED_FAME:
-		return "Slay the Jarl at Wolfscar"
-	return "Earn %d renown to assault Wolfscar" % REQUIRED_FAME
+	return Winter.goal(self)
 
 
 func _update_wolfscar() -> void:
@@ -280,26 +280,65 @@ func _blocked() -> String:
 	return ""
 
 
+func current_job() -> Dictionary:
+	if march.site>=6: return Winter.mission(self,march.site)
+	return contract(location)
+
+
 func contract(i: int) -> Dictionary:
-	if i < 0 or i >= sites.size():
-		return {}
-	var job: Array = JOBS[i][_wins[i] % JOBS[i].size()]
-	if i == 5 and _wins[5] > 0 and status != "won":
-		job = WOLFSCAR_PATROLS[(_wins[5] - 1) % WOLFSCAR_PATROLS.size()]
-	var finale: bool = job[2] == "final"
-	var difficulty: int = 5 if finale else mini(4, job[3] + mini(2, _wins[i] / 2))
-	var reward: int = [0, 125, 165, 215, 275, 500][difficulty]
-	var renown: int = 30 if finale else 6 + 3 * difficulty + (3 if _wins[i] == 0 else 0)
+	if i < 0 or i >= sites.size(): return {}
+	var count:int = _wins[i]
+	var jobs:Array = JOBS[i] if i!=5 else JOBS[i]+WOLFSCAR_PATROLS
+	var pending:bool = plot.legacy_job==i
+	# Grandfather an in-progress job on a pre-expansion save, even if it
+	# was a repeated patrol. Once settled, the board stays cleared.
+	if count>=jobs.size() and not pending:
+		return {"name":"Work complete","kind":"cleared","desc":"Every commission here is settled. Check Quests for work elsewhere.",
+			"difficulty":1,"site":i,"reward":0,"fame":0,"available":false,"reason":"All contracts complete",
+			"faction":War.FACTIONS[war.owners[i]],"seed":0}
+	var idx := count
+	if pending and count>=jobs.size(): idx = 1+(count-1)%2 if i==5 else count%2
+	var job:Array = jobs[idx]
+	var finale:bool = job[2]=="final"
+	var tier:int = job[3] if not pending else mini(4,job[3]+mini(2,count/2))
+	if finale: tier = 5
 	var reason := _blocked()
-	if finale and fame < REQUIRED_FAME:
-		reason = "Requires 60 renown"
-	elif reason.is_empty() and i != march.site:
-		reason = "Travel to %s" % sites[i].name
-	return {
-		"name":job[0], "desc":job[1], "kind":job[2], "difficulty":difficulty, "site":i,
-		"seed":_seed + 10007 * i + 191 * _wins[i], "reward":reward, "fame":renown,
-		"faction":War.FACTIONS[war.owners[i]], "available":reason.is_empty(), "reason":reason,
-	}
+	if not pending and not reason:
+		if finale and plot.step!=Winter.FINAL: reason = "Follow the Winter Tithe"
+		elif i==0 and idx==1 and plot.step<3:
+			reason = "Find the ledger in the west"
+		elif idx==1 and i in [1,2,3,4] and _wins[0]==0:
+			reason = "First secure Stoneford bridge"
+	if not reason and i!=march.site: reason = "Travel to %s"%sites[i].name
+	var data := {"name":job[0],"desc":job[1],"kind":job[2],"difficulty":tier,"site":i,
+		"seed":_seed+10007*i+191*count,"reward":[0,125,165,215,275,500][tier],
+		"fame":30 if finale else 6+3*tier+(3 if count==0 else 0),
+		"faction":War.FACTIONS[war.owners[i]],"available":reason.is_empty(),"reason":reason}
+	if i==1 and idx==0:
+		data.leader = "Helm captain"
+		data.order = "Slay the captain and free the miners"
+	elif i==2 and idx==1:
+		data.leader = "False bailiff"
+		data.order = "Kill the false bailiff"
+	elif i==4 and idx==0:
+		data.leader = "Blockade officer"
+		data.order = "Kill the blockade officer"
+	if finale:
+		data.household = plot.bell!=-1
+		data.guards = -1 if plot.bell==0 else 0
+		data.seal = plot.road==0
+		data.dark = 33 in plot.deeds
+	return data
+
+
+func quest_party(site:int) -> Array:
+	var soldiers := party()
+	if site==5 and plot.step==Winter.FINAL:
+		for s in soldiers:
+			if 27 in plot.deeds: s.power+=2
+			if 34 in plot.deeds: s.armor+=8
+			if plot.road==1: s.skill+=7
+	return soldiers
 
 
 ## Previewing an oath never changes the campaign. Member IDs persist across deaths.
@@ -338,6 +377,7 @@ func oaths(member: int = -1) -> Array:
 func take_oath(key: String, member: int = -1) -> bool:
 	if battle.get("kind")=="field" or march.site < 0 or march.site >= 6 or _sworn or status != "active" or not event.is_empty():
 		return false
+	if not contract(location).available: return false
 	if key == "champion" and member != -1 and _member(member).is_empty():
 		return false
 	for option in oaths(member):
@@ -717,17 +757,18 @@ func _repute(faction: String, amount: int) -> void:
 
 
 func _next_event() -> void:
-	if _chapter == 0:
+	if plot.step == Winter.DONE: return
+	if _chapter == 0 and _wins[0]>0:
 		event = {
 			"title":"The Stitched Purse",
-			"desc":"Beneath a dead man's shirt lies a purse with twenty-seven names stitched into the leather. A widow says the coin belongs to the valley's farmers.",
+			"desc":"Twenty-seven names in red thread. One is Egil, Runa’s brother. A widow knows the mark under his name. The cart came from Ashfield. She asks for the farmers’ money back.",
 			"options":["Return the purse   The Commons +1, +10 morale", "Keep the gold   +75 gold, −6 morale"],
 		}
 	elif _chapter == 1 and fame >= 30:
 		event = {
 			"title":"At the Crossroads",
-			"desc":"A wagon of wounded is sinking into the mire. A royal envoy urges you to ride on with a letter that could win over the smiths.",
-			"options":["Save the wounded   The Church +2, heal 25 HP", "Deliver the letter   The Crown +2, +45 gold"],
+			"desc":"The convoy left wounded prisoners in a ditch. A royal envoy offers a purse for the tax seals in their pockets. The abbey needs your horses to carry the wounded.",
+			"options":["Save the wounded   The Church +2, heal 25 HP", "Sell the seals   The Crown +2, +45 gold"],
 		}
 	elif _chapter == 2 and fame >= REQUIRED_FAME:
 		event = {
@@ -924,15 +965,18 @@ func finish_battle(report: Dictionary) -> String:
 	var field:bool = battle.get("kind")=="field"
 	if field and not Field.valid(war,march,_seed,battle.get("operation")):
 		return "This battle is no longer active."
+	var frontier:bool = not field and march.site>=6
 	var mission:Dictionary = battle.operation if field else {}
+	if frontier and (not battle or not Winter.mission(self,march.site)): return "No quest battle here."
 	var pledge := current_oath()
 	_sworn = false
 	oath = "none"
 	_oath_member = -1
 	battle = {}
 	if not field:
-		mission = contract(location)
+		mission = current_job()
 		if not mission.available: return mission.reason
+		plot.legacy_job = -1
 	var victory: bool = report.result == "victory"
 	var retreat: bool = report.result == "retreat"
 	last_loot = []
@@ -940,7 +984,7 @@ func finish_battle(report: Dictionary) -> String:
 	var result := ""
 	if victory:
 		if not field:
-			_wins[location] += 1
+			if not frontier: _wins[location] += 1
 			_repute(mission.faction, 1)
 		gold += mission.reward
 		fame += mission.fame
@@ -969,8 +1013,12 @@ func finish_battle(report: Dictionary) -> String:
 	if field:
 		result += " " + Field.settle(self,mission,report)
 	elif victory:
-		War.support(war, location, war.owners[location], 9)
+		War.support(war, mission.site, war.owners[mission.site], 9)
 		if mission.kind == "final": war.freed = true
+		if mission.site==0 and plot.step==0:
+			food+=14
+			result+=" The millers send 14 rations."
+		result+=Winter.complete(self,mission.site)
 	result += Strategy.settle(self, victory)
 	# Pay the original muster, before wounds or promotion affect the payroll.
 	if field:
@@ -982,7 +1030,7 @@ func finish_battle(report: Dictionary) -> String:
 		# Reserve guaranteed Jarl relics for the story. Field loot belongs
 		# to the nearest battlefield, never the last town we visited.
 		var tier:int = mini(4,mission.difficulty) if field else mission.difficulty
-		var spoils := Catalog.loot(mission.site, tier, last_loot_kept, mission.seed)
+		var spoils := Catalog.loot(mission.get("region",mission.site), tier, last_loot_kept, mission.seed)
 		_prefer_new_relics(spoils)
 		_issue(spoils)
 		var names: PackedStringArray = []
@@ -1025,7 +1073,7 @@ func finish_battle(report: Dictionary) -> String:
 	if status == "active" and victory:
 		if mission.kind == "final":
 			status = "won"
-			result = "The oath is fulfilled. The prisoners walked free at dawn."
+			result = Winter.ending(self)
 		elif not field:
 			_next_event()
 	_campfire()
@@ -1034,7 +1082,7 @@ func finish_battle(report: Dictionary) -> String:
 
 func _save_data() -> Dictionary:
 	return {
-		"march":march, "war":war, "contacts":contacts,
+		"march":march, "war":war, "contacts":contacts, "plot":plot,
 		"version":SAVE_VERSION, "day":day, "gold":gold, "food":food, "fame":fame,
 		"morale":morale, "location":location, "strategy":strategy, "roster":roster, "fallen":fallen,
 		"journal":journal, "battle":battle, "event":event, "status":status,
@@ -1060,7 +1108,12 @@ func _valid_save(data: Dictionary, legacy: bool = false) -> bool:
 	if data.location < 0 or data.location >= sites.size() or data.wins.size() != sites.size():
 		return false
 	var field:bool = data.battle.get("kind")=="field"
-	var contract_battle:bool = data.sworn or (not data.battle.is_empty() and not field)
+	if not Winter.valid(data.plot): return false
+	var post_battle:bool = not field and not data.battle.is_empty() and data.march.get("site",-1) is int and data.march.get("site",-1)>=6
+	if post_battle:
+		var q := Winter.lead(data.plot,data.march.site)
+		if data.sworn or not q.has("kind") or q.kind!=data.battle.get("kind"): return false
+	var contract_battle:bool = data.sworn or (not data.battle.is_empty() and not field and not post_battle)
 	if not Strategy.valid(data.strategy, data.location, data.day, contract_battle):
 		return false
 	if not War.valid(data.war) or not March.valid(data.march) or not Encounters.valid(data.contacts):
@@ -1232,12 +1285,17 @@ func load_game(path: String = SAVE_PATH) -> bool:
 		if data.get("wins") is Array and data.wins.size()==6: data.war.freed = data.wins[5] != 0
 		data.march = March.fresh(data.strategy.position)
 		data.contacts = Encounters.fresh()
+	if data is Dictionary and not data.has("plot"):
+		if not data.get("strategy") is Dictionary or not Strategy.expand_legacy(data.strategy): return false
+		if not data.get("war") is Dictionary or not War.expand_legacy(data.war): return false
+		data.plot = Winter.migrate(data)
 	if data is Dictionary and not data.has("oath"):
 		data.merge({"oath":"none", "oath_member":-1, "sworn":false, "oaths_kept":0, "oaths_broken":0})
 	if data is Dictionary and data.get("version") == 1 and not _migrate_v1(data):
 		return false
 	if not data is Dictionary or not _valid_save(data):
 		return false
+	plot = data.plot
 	day = data.day
 	gold = data.gold
 	food = data.food

@@ -9,8 +9,9 @@ const March = preload("res://march.gd")
 const Contact = preload("res://encounters.gd")
 const MAP := Rect2(0,78,1190,664)
 const SPEEDS := [1.6,3.2,6.4]
-const MIN_ZOOM := 1190.0/3200.0
+const MIN_ZOOM := MAP.size.y / Geo.SIZE.y
 const MAX_ZOOM := 1.54
+var _land_art := preload("res://terrain.gd").new()
 var zoom := 0.59
 var center := Geo.PLACES[0]
 var follow := false
@@ -68,9 +69,22 @@ func recenter():
 	center = g.march.pos
 	_bound()
 
+func _terrain(rect:Rect2, shape:Rect2):
+	_land_art.paint(self, rect, shape)
+
+func _terrain_crop(pos:Vector2, rect:Rect2):
+	var size := rect.size*1.48
+	var origin := (pos-size*0.5).clamp(Geo.ORIGIN,Geo.LIMIT-size)
+	_terrain(rect,Rect2(origin,size))
+
 func _bound():
-	var extent := MAP.size*0.5/zoom
-	center = center.clamp(extent,Geo.SIZE-extent)
+	var extent := (MAP.size*0.5/zoom).min(Geo.SIZE*0.5)
+	center = center.clamp(Geo.ORIGIN+extent,Geo.LIMIT-extent)
+
+func _find_company():
+	if zoom<0.30:
+		zoom = 0.47
+	recenter()
 
 func screen(pos:Vector2)->Vector2:
 	return MAP.get_center()+(pos-center)*zoom
@@ -136,13 +150,16 @@ func _target()->Dictionary:
 	return p if p and p.strength>0 else {}
 
 func _select_site(i:int):
-	if caught or i<0 or i>=16: return
+	if caught or i<0 or i>=Geo.PLACES.size(): return
 	pause()
 	selected = -1
 	pace = 0
 	ui.place = i
 	destination = Geo.PLACES[i]
-	if not MAP.grow(-105).has_point(screen(destination)):
+	var overview := zoom < 0.30
+	if overview:
+		zoom = 0.41
+	if overview or not MAP.grow(-105).has_point(screen(destination)):
 		center = destination
 		follow = false
 		_bound()
@@ -336,7 +353,7 @@ func handle(event)->bool:
 	if event is InputEventKey and event.pressed and not event.echo:
 		match event.keycode:
 			KEY_SPACE: _toggle()
-			KEY_HOME,KEY_F: recenter()
+			KEY_HOME,KEY_F: _find_company()
 			KEY_MINUS,KEY_KP_SUBTRACT: magnify(MAP.get_center(),1/1.22)
 			KEY_EQUAL,KEY_PLUS,KEY_KP_ADD: magnify(MAP.get_center(),1.22)
 			KEY_G: command_map("war",0)
@@ -387,7 +404,7 @@ func command_map(action:String,choice:int)->bool:
 				_bound()
 			else: magnify(MAP.get_center(),1.25 if choice>0 else 0.8)
 		"home_map":
-			recenter()
+			_find_company()
 		"halt": _stop()
 		"pace":
 			if choice in [0,1,2]: pace = choice

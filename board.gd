@@ -138,7 +138,7 @@ func animate(events: Array) -> float:
 
 func _draw():
 	begin()
-	var site: int = f.operation.site if f.kind == "field" else g.location
+	var site: int = f.operation.site if f.kind == "field" else g.current_job().get("region",g.location)
 	var field:Texture2D = [FIELD,FORT,FIELD,FIELD,COAST,FORT][site]
 	if f.kind=="field" and f.operation.mode=="siege": field = FORT
 	draw_texture_rect(field, BOUNDS, false)

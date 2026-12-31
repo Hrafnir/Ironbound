@@ -154,12 +154,17 @@ func _run():
 	g.fame = 60
 	g.location = 5
 	m.place = 5
+	assert(not g.contract(5).available)
+	m.command("start")
+	assert(not m.in_battle and not m.modal)
+	g.plot.step = 8
+	assert(g.contract(5).available)
 	await _click("start")
 	assert(m.in_battle)
 	m.fight.result="victory"
 	await create_timer(1.1).timeout
 	await _click("accept")
-	assert(m.modal=="ending")
+	assert(m.modal=="ending" and g.plot.step==9)
 	await _click("continue_company")
 	assert(m.modal=="inventory" and pack.group==4 and pack.items.size()==3)
 	var prize:Dictionary = pack.items[0]
@@ -174,6 +179,7 @@ func _run():
 	m.mixer.stop()
 	await create_timer(.2).timeout
 	done = true
-	DirAccess.remove_absolute(path)
+	for filename in [path,path+".battle"]:
+		if FileAccess.file_exists(filename): DirAccess.remove_absolute(filename)
 	print("PASS  Equipment UI · %d clicks, drags, comparison, ledger, transfers, trade, save and loot"%count)
 	quit()

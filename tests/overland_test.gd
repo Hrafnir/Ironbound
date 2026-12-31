@@ -20,6 +20,8 @@ func _initialize() -> void:
 func _run():
 	var ok = await _controls()
 	if ok:
+		ok = await _overview()
+	if ok:
 		ok = await _bandits()
 	if ok:
 		ok = await _caravan()
@@ -194,6 +196,36 @@ func _controls():
 	assert(a.running and g.march.moving)
 	_tap(next, MOUSE_BUTTON_RIGHT)
 	assert(not a.running and not g.march.moving and g.march.pos == halt_at)
+	return true
+
+
+func _overview():
+	assert(await _attach())
+	var a = m.atlas
+	assert(await _click("zoom/0"))
+	assert(a.zoom == a.MIN_ZOOM and a.center == Vector2.ZERO and not a.follow)
+	for corner in [Geo.ORIGIN, Geo.LIMIT]:
+		assert(a.MAP.grow(0.01).has_point(a.screen(corner)))
+	for point in Geo.PLACES:
+		assert(a.MAP.has_point(a.screen(point)))
+		assert(a.world(a.screen(point)).distance_to(point) < 0.01)
+	await _draw_map()
+	_key(KEY_F)
+	assert(a.follow and a.center.distance_to(m.game.march.pos) < 0.01 and a.zoom > a.MIN_ZOOM)
+	a.follow = false
+	a.zoom = 0.82
+	for i in Geo.PLACES.size():
+		a.center = Geo.PLACES[i]
+		a._bound()
+		assert(await _click("site/%d" % i))
+		assert(m.place == i and a.destination == Geo.PLACES[i])
+		assert(a.MAP.has_point(a.screen(a.destination)))
+	for corner in [Geo.ORIGIN, Geo.LIMIT]:
+		a.center = corner
+		a._bound()
+		assert(a.world(a.MAP.position if corner == Geo.ORIGIN else a.MAP.end).distance_to(corner) < 0.01)
+	_key(KEY_F)
+	assert(m.game.war.hour == 0 and not m.game.march.moving)
 	return true
 
 

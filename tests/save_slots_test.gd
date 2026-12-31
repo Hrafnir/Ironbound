@@ -145,8 +145,17 @@ func _recovery():
 	assert(_load_slot(1) and m.game.day==1)
 	assert(await _attach() and not m.modal and m.game.day==1)
 	m.game._next_event()
-	m._pending()
-	assert(m.modal=="event" and _load_slot(2) and not m.game.event)
+	assert(not m.game.event and m.game.plot.step==0)
+	m.command("start")
+	m.command("sign")
+	assert(m.in_battle)
+	m.fight.result = "victory"
+	m.busy = 0
+	m._process(0)
+	assert(m.modal=="report" and m.game.plot.step==1)
+	m.command("accept")
+	assert(m.modal=="event" and m.game.event.title=="The Stitched Purse")
+	assert(_load_slot(2) and not m.game.event and m.game.plot.step==0 and m.game.contract(0).available)
 	m.game.food = 0
 	m.game.gold = 0
 	m.game._spirits(-70)

@@ -229,7 +229,8 @@ func _loot():
 	var id: int = after.last_loot[0]
 	after.sell_item(id)
 	assert(id not in after.last_loot and after._valid_save(after._save_data()))
-	after.take_oath("none")
+	after.travel(2)
+	assert(after.contract(2).available and after.take_oath("none"))
 	assert(after.last_loot.is_empty() and not after.last_loot_kept)
 	var gear: Array = after.roster[0].gear.values().duplicate(true)
 	after.finish_battle(_report(after, "retreat", [1]))
@@ -295,8 +296,10 @@ func _migration():
 	g.resolve(0)
 	g.learn(1, "eagle")
 	var f := Combat.new()
-	f.start(g.party(), g.contract(0))
-	g.take_oath("champion", 2)
+	g.travel(2)
+	assert(g.contract(2).available)
+	f.start(g.party(), g.contract(2))
+	assert(g.take_oath("champion", 2))
 	g.battle = f.dump()
 	# Recreate the version 1 save schema, including the pre-equipment combatant.
 	var old := g._save_data().duplicate(true)
@@ -517,14 +520,17 @@ func _postgame():
 	var untouched := g._save_data().duplicate(true)
 	g.continue_company()
 	assert(g._save_data() == untouched)
-	g._seed = 123
-	g._chapter = 3
+	# Fixed drops include both Wolfscar relics across the three finite jobs.
+	g._seed = 441
+	g.war = Campaign.War.fresh(g._seed)
 	g.fame = 60
 	g.food = 300
 	g.travel(5)
-	assert(g.contract(5).kind == "final" and g.oaths().size() == 1)
+	assert(g.march.site == 5 and not g.contract(5).available)
+	g.plot.step = 8
+	assert(g.contract(5).available and g.contract(5).kind == "final" and g.oaths().size() == 1)
 	g.finish_battle(_report(g, "victory"))
-	assert(g.status == "won" and not g.contract(5).available)
+	assert(g.status == "won" and g.plot.step == 9 and not g.contract(5).available)
 	var trophy_id: int = g.last_loot[0]
 	var relic := g._find_item(g.stash, trophy_id)
 	assert(relic.region == 5 and relic.trophy_id in [10,11])
@@ -543,14 +549,20 @@ func _postgame():
 	active.battle = f.dump()
 	assert(active.save_game(path) and g.load_game(path) and g.oath == "mercy")
 	assert(g.sites[5].desc == active.sites[5].desc)
-	for encounter in 32:
+	for kind in ["hunt","hold"]:
 		var job := g.contract(5)
-		assert(job.kind == ("hunt" if encounter % 2 == 0 else "hold"))
-		assert(job.difficulty == 4)
+		assert(job.kind == kind and job.difficulty == 4)
+		var pay:int = job.reward + (g.current_oath().gold if g._sworn else 0) - g.wages()
+		var gold := g.gold
 		g.finish_battle(_report(g, "victory"))
-		assert(g.status == "active" and g.contract(5).available)
-		if g.trophies.size() == 2 and encounter >= 2:
-			break
+		assert(g.status == "active" and not g.event and g.gold == gold+pay)
+		assert(g.contract(5).available == (kind=="hunt"))
+	assert(g._wins[5]==3 and g.contract(5).kind=="cleared" and g.contract(5).reward==0)
+	var completed := g._save_data().duplicate(true)
+	assert(g.save_game(path) and g.load_game(path))
+	assert(not g.take_oath("mercy"))
+	g.finish_battle(_report(g, "victory"))
+	assert(g._save_data()==completed)
 	assert(g.trophies.has(10) and g.trophies.has(11) and "2 / 12" in g.goal())
 	g.travel(0)
 	assert(g.location == 0 and g.contract(0).available)

@@ -168,6 +168,8 @@ static func plan(g, pos: Vector2, pace: int = 0, site: int = -1) -> Dictionary:
 	var short := gold < 0
 	var rations := 0
 	var recovery := 0
+	var income := Strategy.daily_gold(g)
+	var supplies := Strategy.daily_food(g)
 	for i in days:
 		var forced: int = g.march.forced if i == 0 else 0
 		if pace == 2:
@@ -176,8 +178,8 @@ static func plan(g, pos: Vector2, pace: int = 0, site: int = -1) -> Dictionary:
 		rations += meals
 		recovery += _healing(g, forced)
 		short = short or gold < wages or food < meals
-		gold += (6 if 7 in g.strategy.pacts else 0) - wages
-		food += (2 if 12 in g.strategy.pacts else 0) - meals
+		gold += income - wages
+		food += supplies - meals
 	route.merge({
 		"days":days, "toll":toll, "gold":toll + days * wages, "food":rations,
 		"short":short, "healing":0 if pace == 2 else _healing(g, 0), "recovery":recovery,

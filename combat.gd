@@ -40,6 +40,10 @@ const MAPS := [
 # The quarries offer commanding high ground, coastal paths flood and the
 # mountain gate forces an approach between rows of sharpened stakes.
 const LOCAL_MAPS := {
+	20:["....cc....","....rr....","...h..c...","...cc.....","...h..c...","....rr....","....cc...."],
+	28:["...rrr....","...c.ch...","...hm.....","...m.mm...","....h.c...","...c..r...","...rrr...."],
+	29:["...cc.h...","....h.....","....r.....","....c.h...","....r.....","....h.....","...cc.h..."],
+	39:["....rr....","...cmm....","...rmmr...","..hhcc.h..","...rmmr...","...cmm....","....rr...."],
 	1:["...hh.r...","...r.c....","...h..h...","....rr....","...h..h...","....c.r...","...r.hh..."],
 	4:["..mm..mm..","...m..c...","....cc....","...m..m...","....hh....","...c..m...","...r..r..."],
 	5:["....rr....","...c..c...","....h.....","...r..r...",".....h....","...c..c...","....rr...."],
@@ -221,6 +225,7 @@ func start(party: Array, mission: Dictionary, seed_value: int = 0) -> void:
 		"raid": objective = "Slay the chieftain"
 		"hold": objective = "Hold for %d rounds or defeat all foes" % HOLD_ROUNDS
 		_: objective = "Defeat all enemies"
+	if mission.has("order"): objective=mission.order
 	_note(objective + ".")
 	for member in party:
 		if member.hp > 0 and units.size() < 6:
@@ -236,7 +241,10 @@ func start(party: Array, mission: Dictionary, seed_value: int = 0) -> void:
 	if _rng.randi_range(0, 1) == 1:
 		weapons[1] = "spear"
 		weapons[3] = "axe"
-	for i in mini(6, difficulty + 2):
+	# The last bell musters the household guard. An older campaign that
+	# reaches Wolfscar without the bell preserves its old garrison.
+	var household:bool = kind=="final" and mission.get("household",false)
+	for i in clampi(mini(6,difficulty+2)+mission.get("guards",0),2,6):
 		var weapon: String = weapons[i]
 		var leader := i == 0 and kind in ["raid", "final"]
 		var hp := 22 + 6 * difficulty + (12 if leader else 0)
@@ -244,11 +252,24 @@ func start(party: Array, mission: Dictionary, seed_value: int = 0) -> void:
 		if weapon == "bow":
 			hp -= 5
 			armor = maxi(0, armor - 6)
+		var accuracy := 51 + difficulty*5
+		var defense := 2 + difficulty*2
+		var power := difficulty-1 + (3 if leader else 0)
+		var name:String = ENEMY_NAMES[weapon]
+		if household:
+			name = "Household bowman" if weapon=="bow" else "Household guard"
+			hp += 20 if leader else 10
+			armor += 6
+			accuracy += 6
+			defense += 4
+			power += 3 if leader else 2
+		if mission.get("seal",false) and not leader: armor=maxi(0,armor-6)
+		if weapon=="bow" and mission.get("dark",false): accuracy-=12
 		_spawn({
-			"name": ("Jarl" if kind == "final" else "Chieftain") if leader else ENEMY_NAMES[weapon], "leader":leader,
+			"name": ("Jarl" if kind == "final" else mission.get("leader","Chieftain")) if leader else name, "leader":leader,
 			"weapon":weapon, "portrait":ENEMY_PORTRAIT[weapon], "level":difficulty,
-			"hp":hp, "max_hp":hp, "armor":armor, "skill":51 + difficulty * 5,
-			"defense":2 + difficulty * 2, "power":difficulty - 1 + (3 if leader else 0),
+			"hp":hp, "max_hp":hp, "armor":armor, "skill":accuracy,
+			"defense":defense, "power":power,
 			"morale":43 + difficulty * 6,
 		}, 1)
 	_check_end()

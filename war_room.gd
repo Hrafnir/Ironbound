@@ -50,7 +50,8 @@ static func _faction(h, w: Dictionary, faction: int) -> void:
 	h.tx(w.treasury[faction], x + 337, 199, 20, h.GOLD, h.strong, 49, h.R)
 	var cities := 0
 	var posts := 0
-	# Every mark stands for one location. The six cities precede the outposts.
+	# Six wider city marks, then four small groups of regional outposts.
+	var mark := x + 97
 	for i in w.owners.size():
 		var mine: bool = w.owners[i] == faction
 		if mine:
@@ -58,7 +59,10 @@ static func _faction(h, w: Dictionary, faction: int) -> void:
 				cities += 1
 			else:
 				posts += 1
-		var tile := Rect2(x + 97 + 18 * i + (5 if i >= 6 else 0), 248, 15, 7)
+		if i in [6, 16, 24, 32]:
+			mark += 8
+		var tile := Rect2(mark, 248, 6 if i < 6 else 4, 7)
+		mark += 8 if i < 6 else 6
 		h.draw_rect(tile.grow(1), h.INK)
 		h.draw_rect(tile, tint if mine else Color("47453c"))
 	var count := "%d %s   ·   %d %s" % [cities, "city" if cities == 1 else "cities",

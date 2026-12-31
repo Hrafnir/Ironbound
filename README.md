@@ -1,26 +1,51 @@
 # Ironbound
 
-Lead the Grey Wolves in a single-player mercenary RPG made in Godot 4.8. The Jarl holds the mountain pass, your soldiers expect pay tomorrow, and Runa’s brother is in the cells at Wolfscar.
+A grain cart returns to Stoneford with a child’s mitten nailed to its bed. The driver swears he carried only rye. Runa wants to know what happened to her brother.
 
-Ride to a caravan’s defense, raid it for provisions or help a faction capture a city. You command the Grey Wolves in turn-based combat. Allied troops fight beside you, and their losses carry over to the campaign.
+Lead the Grey Wolves in a single-player mercenary RPG made in Godot 4.8. Choose who to trust, keep your fighters paid and command them in turn-based battles. While you follow the trail, armies lay siege to cities and caravans risk the roads.
 
-**Version 0.7.0** adds six manual save slots and a checkpoint at the start of each battle. Save before choosing sides in a siege, or retry a costly fight from deployment.
+**Version 0.8.0 · The Winter Tithe** adds a four-act campaign, six optional side quests and 24 frontier posts. The map now covers **four times its previous area**. Press **J** to open **Quests**.
 
 [**Play Ironbound in your browser**](https://hrafnir.github.io/Ironbound/) · [Download the game](https://github.com/Hrafnir/Ironbound/releases/latest)
 
-![The Grey Wolves on the world map with cities, frontier posts and moving parties](screenshots/World.png)
+![The Grey Wolves on the expanded world map with six provinces, cities, frontier posts and moving parties](screenshots/World.png)
 
 ## Play
 
 **[Play online](https://hrafnir.github.io/Ironbound/)** in a desktop browser with WebGL 2 and a mouse. Each player has a separate campaign in their browser profile. Clearing site data or playing in private mode can erase progress. Desktop and browser saves are separate.
 
-**Offline browser** — Extract the entire [browser ZIP](https://github.com/Hrafnir/Ironbound/releases/download/v0.7.0/Ironbound-0.7.0-Browser.zip) and open **Play Ironbound.html**. Keep the assets folder beside it. Support for local files varies by browser.
+**Offline browser** — Extract the entire [browser ZIP](https://github.com/Hrafnir/Ironbound/releases/download/v0.8.0/Ironbound-0.8.0-Browser.zip) and open **Play Ironbound.html**. Keep the assets folder beside it. Support for local files varies by browser.
 
 **Godot desktop** — Import **project.godot** into Godot 4.8 and press **F5**. You can also download **Ironbound.pck** from Releases and run `godot --main-pack Ironbound.pck` using Godot 4.8.
 
+## Quick start
+
+1. In **Stoneford**, choose **Take contract** to review **Bridge Watch**. Pick **Fight without an oath** for your first battle. Optional oaths offer more pay and loot, but breaking one costs morale even if you win.
+2. Use **Swap positions** before your first order. Keep Runa behind your front line. Her long shot reaches six hexes. Leif can thrust over an ally with his spear.
+3. Select a mercenary and click a teal hex to move. Hover over an enemy to preview accuracy and damage. A red outline marks a legal attack. Each fighter has separate action points, so you can switch between them before ending the turn.
+4. After victory, check the spoils and click any portrait with a gold star to spend training or talent points. The millers send 14 rations for the road. Camp if wounded and check your supplies at **Trade**.
+5. Press **J** on the map. In **Quests**, choose **Show on map** to find **Ashfield**. Review the journey and press **March to Ashfield** when ready. On arrival, press **J** again and choose how to help the carter.
+
+## The Winter Tithe
+
+Follow nine story objectives through four acts. From Stoneford, ride west into the grain country of **The Westroad**, north into **Pine Moor**, then east across **Frostmarch**. At Mossgate, you’ll have to choose which lead to pursue. Your decision changes the battle you fight and how your company approaches Wolfscar.
+
+Open **Quests** and select an entry on the left to see its location, objective and rewards. **Show on map** centers the destination so you can plan the march. Once there, reopen the entry to make a decision or choose **Begin battle**. **Story so far** recalls your decisions. When a local shipment is going the same way, **Take cargo** posts the bond and selects the destination. Check the deadline before you march.
+
+![The Winter Tithe quest journal showing the current objective and where to find it](screenshots/quests.png)
+
+Six side quests become available during the investigation. Some offer supplies or standing. Others give the Wolves an advantage at the final siege. Finish any you want to pursue **before freeing the prisoners**. Following the evidence unlocks the fight with the Jarl. There is no renown requirement.
+
+### Which jobs can you repeat?
+
+* **Town contracts** pay once per campaign. Iron Crag, Brookstead, Grey Abbey and Brinehaven each offer a second job once you’ve won their first and secured Stoneford bridge. Stoneford’s second contract opens after you recover the ledger in the west. A change of ruler never resets the board.
+* **Quest battles and deliveries** also pay once. You can try an unfinished fight again if the company survives. An overdue delivery costs you the bond, but you can take it again after the waiting period.
+* **Field battles** follow the war. You can still join clashes, attack moving parties and fight in sieges after clearing a town’s contracts. Only the story siege can free the prisoners at Wolfscar.
+* After defeating the Jarl and his guard, choose **Keep playing** to equip your spoils, pursue missing relics and take two final, one-time patrols at Wolfscar. The company still needs pay and food.
+
 ## Save, load and retry
 
-Ironbound resumes your **Autosave** on launch. It records your route, the side you picked on the march, the war, hired support, active oath and tactical battle, even during an allied or enemy turn.
+Ironbound resumes your **Autosave** on launch. It records your quest choices, completed jobs, route, chosen side, war, hired support, oath and tactical battle, even during an allied or enemy turn.
 
 * **Shift + S** opens **Save game** from the map or an active battle. Pick one of six manual slots. Empty slots save immediately. Replacing an occupied slot requires confirmation. Finish any open event or battle report before saving.
 * **Shift + L** opens **Load game**. Check the day, location or battle round, then confirm your choice. Loading a manual save or checkpoint replaces the autosave. Starting a new campaign also replaces the autosave. Your six manual saves stay intact.
@@ -28,33 +53,31 @@ Ironbound resumes your **Autosave** on launch. It records your route, the side y
 
 ![Load game with the autosave, battle start and six manual slots](screenshots/LoadGame.png)
 
-**Battle start** holds one deployment at a time. Starting another fight replaces it. A manual save made during a battle also carries that fight’s own retry point. Battles already underway when you upgrade from an older version have no checkpoint.
+**Battle start** holds one deployment at a time. Starting another fight replaces it. A manual save made during a battle also carries that fight’s own retry point. A battle begun before version 0.7.0 has no deployment checkpoint.
 
 On desktop, the autosave is `user://ironbound.save`. The checkpoint adds `.battle` and manual saves add `.slot1` through `.slot6`. On macOS these files are under `~/Library/Application Support/Godot/app_userdata/Ironbound/`. If the browser warns that storage is unavailable, saves may last only until you close the game.
 
-**Saves from 0.6.0 and 0.5.0 are compatible**, including archived campaigns. You can continue your current war without starting over.
+### Continuing an older campaign
 
-**Upgrading from 0.4.0 or earlier?** The war begins at midnight on your current campaign day. The company resumes at its last town or frontier post and keeps its equipment, injuries, training, pacts, cargo and unfinished battles. Veterans from before the training system receive unspent points and a choice of memory. Back up your save before upgrading if you plan to return to an older version.
+Saves from **0.5.0 through 0.7.0** keep your journey, the existing war and any battle in progress. Loading adds the new frontier posts and parties. Back up a save first if you plan to return to an older version.
+
+* The story starts at **Stoneford**, or **Ashfield** if you already won Bridge Watch. An ongoing final siege resumes at Wolfscar. A company that already freed the prisoners keeps its victory. Start a new campaign to play the story from the beginning.
+* Previous contract victories count toward each town’s limit. You can finish a contract battle already in progress, even if it was a repeat under the old rules.
+* Cargo in transit keeps its deadline. Older saves recorded when you took a delivery but didn’t distinguish success from expiry. Previously attempted routes with no active cargo count as complete.
+
+**Upgrading from 0.4.0 or earlier?** The war begins at midnight on your current campaign day. Your company resumes at its last town or frontier post with equipment, injuries, training, pacts, cargo and unfinished battles intact. Veterans from before the training system receive unspent points and a choice of memory.
 
 ## Try a field battle on day one
 
-1. Start in **Stoneford** and press **Space** to let time pass without marching. After one hour the clock pauses when the **Royal Grain Train** and **The Ragged Sons** clash nearby.
+1. In a fresh campaign, press **Space** in Stoneford before accepting Bridge Watch to let time pass without marching. After one hour the clock pauses when the **Royal Grain Train** and **The Ragged Sons** clash nearby.
 2. Open **Battles** above the map and select the clash. Click each banner to compare objectives, rewards and changes to your standing.
 3. Choose the caravan and press **Fight for Royal Grain Train**. Keep the wagonmaster alive for five rounds or defeat the attackers. You can also choose the bandits and try to take the cargo.
 
 ![Choosing whether to protect the grain caravan or join the raiders](screenshots/ChooseSide.png)
 
-## Your first contract
-
-1. In Stoneford, choose **Take contract** to review **Bridge Watch**. You can back out before signing.
-2. Pick **Fight without an oath** for a straightforward first fight, or choose a bonus objective. For **The Champion**, click a portrait to name a fighter who must survive and kill at least one foe. A broken oath costs morale even if you win.
-3. Use **Swap positions** before your first order to change your formation. Try keeping Runa behind the front line. Her long shot reaches six hexes. Leif can attack over an ally with his spear.
-4. Select a mercenary, then click a teal hex to move. Hover over an enemy to preview accuracy and damage. A red outline marks a legal attack. Each mercenary has a separate pool of action points. You can switch between them at any time during your turn.
-5. Afterward, click a portrait with a gold star to choose training or a talent. Rest at camp if needed, replenish rations at **Trade**, then press **G** to see what changed during the battle.
-
 ## Your mercenaries
 
-Click a portrait beneath the map. A gold star means that fighter has a choice to make.
+Click a portrait beneath the map. A gold star means that fighter has a choice to make. When signing a town contract with **The Champion** oath, click a portrait to name the fighter who must survive and score a kill.
 
 * **Training** begins with two points. Spend them on Might, Vigor, Finesse, Agility or Nerve. Each recruit also has a personal memory with two permanent outcomes. Runa can learn to read the wind for accuracy or wait for a clear shot for better critical hits.
 * **Talents** unlock when you earn your first level. Each level up to 12 grants one talent point and one attribute point. The six core talents are available to every weapon family.
@@ -63,11 +86,13 @@ Click a portrait beneath the map. A gold star means that fighter has a choice to
 
 ![Runa choosing a memory](screenshots/Training.png)
 
-## Marching across the valley
+## Marching across the realm
 
-The Valley, Highlands and Tidelands share one map. Select a town or frontier post to preview the route. For example, select Brookstead, choose a pace, check the arrival time and costs, then press **March to Brookstead**. **Click open ground** to march immediately to a point on land. Rivers are slower to cross away from bridges, and rough country takes longer to traverse.
+The Valley, Highlands and Tidelands occupy the southeast of a continuous map. The Westroad lies to the southwest, Pine Moor to the northwest and Frostmarch to the northeast. There are **40 destinations** across six provinces.
 
-Drag the map to pan, scroll to zoom and click the percentage between **−** and **+** for a view of the entire realm. Press **F** to follow your company again.
+Select a town or post, choose a pace and check the arrival time and costs before you march. **Click open ground** to march immediately to a point on land. Rivers are slower to cross away from bridges, and rough country takes longer to traverse.
+
+Drag to pan, scroll to zoom and click the percentage between **−** and **+** to see the entire realm. Select a site in this overview to zoom in. Press **F** to follow your company again.
 
 **Space** pauses or resumes the clock. **1×**, **2×** and **4×** set the speed. You can let an hour pass while standing still, pause to study an approaching army or change destination halfway through a march. **Right-click** to halt and cancel the route. Pausing preserves it.
 
@@ -77,7 +102,17 @@ Drag the map to pan, scroll to zoom and click the percentage between **−** and
 | Escort | Pay 8 gold up front per 24 hours of the route, rounded up. Travel a little slower, improve your skirmish odds and slip past bandits for free. |
 | Forced | March 40% faster. A full day at this pace uses half the usual rations, rounded up, and gives no travel healing. Mixed days account for the hours spent marching hard. |
 
-At midnight, pay wages and feed the company. A normal day costs one ration per mercenary. The four starting Wolves need 21 gold and four rations a day. A missed payroll or food shortage costs 15 morale each. If morale reaches zero or the last mercenary dies, the company disbands. **Camping and fighting a contract each advance the war by a full day.**
+At midnight, pay wages and feed the company. A normal day costs one ration per mercenary. The four starting Wolves need 21 gold and four rations a day. A missed payroll or food shortage costs 15 morale each. If morale reaches zero or the last mercenary dies, the company disbands. **Camping, town contracts and quest battles each advance the war by a full day.**
+
+### Pacts, supplies and deliveries
+
+Each of the **34 frontier posts** awards two renown on your first visit. You can hold **three pacts** and carry one battle preparation at a time. A pact lasts until you return to that post to release it. Ordinary services become available again after four days.
+
+* At **Ashfield**, 10 gold buys 24 rations. Rebuilding the barn costs 36 gold and returns up to four gold and one ration each day. Keep enough to pay the full bill at midnight. Pact reimbursements arrive after the company eats and collects wages.
+* The **Crow Tower** pact forces bandits to get 20 steps closer before they can intercept you. **Saint’s Rest** restores one health per round in battle. **Stag Hollow** improves bow accuracy and critical chance.
+* At **The Weighhouse**, put down a 12-gold bond and haul grain to **Mossgate** in four days for 180 gold. Carry bedding from **Hollow Oak** or mail from **Rookery** to **The Refuge** for both gold and rations.
+
+There are **11 delivery routes**. Carry one load at a time. Click the cargo notice to select the destination and arrive by the listed day to collect the payout, which includes your bond. Check the deadline before camping or fighting.
 
 ## Fighting on the world map
 
@@ -115,7 +150,7 @@ Press **G** or click the latest dispatch to check the front. The Crown wears red
 
 ![The war room showing faction treasuries, garrisons, supplies, sieges and dispatches](screenshots/WarRoom.png)
 
-Armies muster, pursue enemies and lay siege. Caravans supply the garrisons, bandits raid the roads and mercenaries change employers. A starving city falls faster. A faction that loses its last city can regroup at a frontier post and return.
+The war involves **38 moving parties**. Armies muster and lay siege, caravans supply garrisons and bandits raid the roads. A starving city falls faster. A faction that loses its last city can regroup at a frontier post and return. Across the new provinces, rival patrols occupy posts and local trade funds the warring factions.
 
 At a city, choose **Fortify** to spend 32 gold on reinforcements and supplies. During a siege, this also pushes the attackers back. **Aid siege** costs 36 gold and strengthens the attackers instead. Helping one side can cost standing with the other. Winning a local contract reinforces the current owner.
 
@@ -125,20 +160,12 @@ At a city, choose **Fortify** to spend 32 gold on reinforcements and supplies. D
 | --- | --- |
 | Field army | Give six rations to reinforce its ranks and gain standing with its faction. |
 | Caravan | Buy 12 rations for 13 gold, sell eight for seven gold or pay the surgeon 18 gold to heal up to 14 health per mercenary. |
-| Mercenary company | Pay the company to attack or defend a city for its faction, or hire support for your next tactical battle. Hired support grants everyone +5 accuracy and +3 defense. Attacking that company forfeits its support. |
+| Mercenary company | Pay for a city attack or defense, or send frontier mercenaries to patrol or occupy a local post. Hire support for +5 accuracy and +3 defense in your next tactical battle. Attacking that company forfeits its support. |
 | Bandits | Choose **Auto · Drive off** for renown, **Auto · Rob camp** for gold or **Slip away** for safe passage. The odds reflect both sides’ strength, including your gear and wounds. An automatic loss costs health and morale. |
 
 Bandits can intercept a march. The clock pauses while you choose a response. **Attack bandits** opens a tactical battle where killing the chief scatters the camp. **Auto** resolves the skirmish immediately and leaves hired battle support available. Slipping away normally costs one ration per mercenary, or morale if you lack provisions.
 
-## The road to Wolfscar
-
-Each of the ten frontier posts awards two renown on your first visit. You can hold three **pacts**. Pinefall pays six gold a day. Crow Tower’s outriders force bandits to get 20 steps closer before they can intercept you. The healers at Saint’s Rest restore health during battles. Return to a post to release its pact. You can also buy local services and carry one cargo and one battle preparation at a time.
-
-**Try a delivery at Kestrel Quay.** Pay the 20 gold bond, bring silk to Grey Abbey within three days and collect 135 gold. Click the cargo notice to select the destination. Check the deadline before camping.
-
-Your first contract victory in each settlement earns extra renown. Crown reputation lowers equipment prices, the Commons reduce the cost of rations, and the Church improves camp healing. The chronicle records those relationships and your history of kept and broken oaths.
-
-Only the Grey Wolves can free the prisoners, even if another army breaches Wolfscar’s outer wall. Earn **60 renown**, then defeat the Jarl and his entire guard. After victory, choose **Keep playing** to use your final spoils, hunt for missing relics and take two more contracts in the pass. The company still needs pay and food.
+Crown standing lowers equipment prices, the Commons reduce the cost of rations and the Church improves camp healing. The chronicle records these relationships and your history of kept and broken oaths.
 
 ## The quartermaster
 
@@ -155,7 +182,7 @@ Press **I** between battles. Every mercenary can wear 16 separate pieces. Store 
 * **Merchant** offers 12 pieces per day, including local specialties. You can buy directly into an empty or occupied slot or reserve an item for later. **Forge** improves an equipped weapon or chest piece by two damage or five armor per tier, up to tier three. The improvement travels with the item.
 * **Collection** records 200 equipment designs and 12 relics separately from their quality rolls. Stars mark discoveries, which stay recorded after a sale. Use **Missing** to plan your next trip. Search with **F** by name, town, set, stat, slot, quality or wearer. Click an empty slot to narrow the list. Use the mouse wheel or arrow keys to page through it.
 
-Each victory brings two to four pieces. A kept oath adds a local reward. More difficult contracts improve the odds of finding a relic. **Loot** shows the latest battle’s unassigned spoils. Each settlement has two relics. When possible, finding a duplicate first awards its undiscovered local counterpart.
+Each victory brings two to four pieces. A kept oath adds a local reward. More difficult contracts improve the odds of finding a relic. **Loot** shows the latest battle’s unassigned spoils. Each of the six towns has two relics. When possible, finding a duplicate first awards its undiscovered local counterpart.
 
 ### Build a fighting kit
 
@@ -185,6 +212,7 @@ Each victory brings two to four pieces. A kept oath adds a local reward. More di
 | Mouse wheel / + / − | Zoom the map |
 | F / Home | Find and follow the company on the map |
 | Battles | List active clashes and sieges and choose a side |
+| J | Open Quests and use Show on map to locate a lead |
 | G | Open the war room and read dispatches |
 | I | Open or close inventory between battles |
 | V | Inspect a mercenary in inventory or on your turn in battle |
@@ -202,7 +230,9 @@ Armor is repaired after battle. A first fall leaves a permanent scar and reduces
 
 ## Project notes
 
-The campaign has three provinces, six towns, ten frontier posts, two freight routes, eleven campaign contracts, two optional postgame patrols, three optional oaths, eight recruitable characters, 18 talents, six story events and three battlefield environments. The art direction and built-in Imagegen prompts are in [art/prompts.md](art/prompts.md). Original instrumental music and effects were created with Sound and mixed for the game. Runtime audio is in [audio](audio/).
+The campaign spans six provinces, six towns and 34 frontier posts. It includes 11 town contracts, two postgame patrols, six side quests and 11 deliveries. Eight mercenaries can join the company.
+
+The art direction and built-in Imagegen prompts are in [art/prompts.md](art/prompts.md). Original instrumental music and effects were created with Sound and mixed for the game. Runtime audio is in [audio](audio/).
 
 From this folder, with Godot 4.8 on the command line, run the following to import, test and build a desktop resource pack.
 
@@ -220,6 +250,8 @@ godot --headless --fixed-fps 60 -s res://tests/save_slots_test.gd
 godot --headless -s res://tests/migration_test.gd
 godot --headless -s res://tests/march_test.gd
 godot --headless --fixed-fps 60 -s res://tests/strategy_test.gd
+godot --headless --fixed-fps 60 -s res://tests/winter_test.gd
+godot --headless --fixed-fps 60 -s res://tests/quest_ui_test.gd
 godot --headless --fixed-fps 60 -s res://tests/overland_test.gd
 godot --headless -s res://tests/inventory_test.gd
 godot --headless --fixed-fps 60 -s res://tests/equipment_ui_test.gd
@@ -229,7 +261,7 @@ godot --headless --fixed-fps 60 -s res://tests/ui_test.gd
 godot --headless --export-pack Desktop ../Ironbound.pck
 ```
 
-The war test simulates four 30-day campaigns. Append `-- --long` to run 24. The march test covers 720 routes, pursuit, payroll and saves in transit. The encounter test covers trade, reinforcements, ambushes and hired support. The overland test exercises mouse and keyboard controls, intercepting a caravan and reloading a pursuit. The strategy test checks the frontier posts, cargo and tactical bonuses.
+The war test simulates four 30-day campaigns. Append `-- --long` to run 24. The march test covers 4,680 routes, pursuit, payroll and saves in transit. The encounter test covers trade, reinforcements, ambushes and hired support. The overland test exercises mouse and keyboard controls, intercepting a caravan and reloading a pursuit. The strategy test exercises all 34 posts, delivery limits, payroll, tactical bonuses and map controls. The winter test covers the campaign story.
 
 The intervention test checks how casualties, retreats and victories change the war. The field combat test covers allied turns, objectives and both sides of clashes and sieges. The field campaign test checks rewards, injuries, midnight payroll and archived 0.5 saves when available. The field UI test clicks through attacks, ambushes, side selection, pursuit, reloads and battles that end before arrival.
 

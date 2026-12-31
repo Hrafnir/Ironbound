@@ -14,7 +14,7 @@ func _draw():
 	if ui.in_battle and f.kind == "field":
 		_field()
 	elif ui.in_battle:
-		var job := g.contract(g.location)
+		var job := g.current_job()
 		tx(job.name,400,47,27,PALE,title,300)
 		icon("battle",371,38,28)
 		tx("ROUND  %d"%f.round_no,735,45,18,GOLD,small)
@@ -25,7 +25,7 @@ func _draw():
 			["coin","GOLD",str(g.gold),"You pay the company %d gold in wages each day."%g.wages()],
 			["food","RATIONS",str(g.food),"One ration per mercenary each day. Days of food left · %d"%(g.food/maxi(g.roster.size(),1))],
 			["morale","MORALE",str(g.morale),"Morale affects accuracy. The company disbands if morale reaches zero."],
-			["fame","RENOWN",str(g.fame)+" / 60" if g.fame < 60 else str(g.fame),g.goal()+"."]]
+			["fame","RENOWN",str(g.fame),g.goal()+"."]]
 		for i in stats.size():
 			var x := 355+i*186
 			var stat = stats[i]

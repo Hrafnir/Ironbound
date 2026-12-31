@@ -8,7 +8,7 @@ func _init() -> void:
 	if not OS.is_debug_build() or DisplayServer.get_name() != "headless":
 		quit(1)
 		return
-	if _trade() and _town() and _army() and _mercs() and _escape() and _bandits() and _save():
+	if _trade() and _town() and _army() and _mercs() and _dispatch() and _escape() and _bandits() and _save():
 		print("PASS  Encounters · trade, sieges, reinforcements, hired support, escorts, skirmishes, saves")
 		quit(0)
 	else:
@@ -119,6 +119,34 @@ func _mercs() -> bool:
 		assert(g.gold == gold - order.gold and p.target == order.site)
 		assert(p.action == ("relief" if i == 1 else "assault"))
 		g.war.hour += 24
+	return true
+
+
+func _dispatch() -> bool:
+	var g := Game.new()
+	g.gold = 2000
+	var areas := {}
+	for p in g.war.parties:
+		var area := War.district(p)
+		if not area or p.kind != "mercenary":
+			continue
+		g.march.pos = p.pos
+		g.march.site = -1
+		var offers := E.actions(g,p)
+		assert(offers.size() == 3)
+		for i in [1,2]:
+			var job: Dictionary = offers[i]
+			assert(job.enabled and job.site in War.posts(area))
+			assert(job.name == ("Patrol " if i == 1 else "Occupy ") + War.NAMES[job.site])
+			E.act(g,p,i)
+			assert(p.target == job.site and p.action == ("patrol" if i == 1 else "claim"))
+			assert(not E.actions(g,p)[0].enabled and E.valid(g.contacts) and War.valid(g.war))
+			g.war.hour += 24
+		E.act(g,p,0)
+		assert(g.contacts.support == p.name and E.valid(g.contacts))
+		E.settle(g)
+		areas[area] = true
+	assert(areas.size() == 3)
 	return true
 
 

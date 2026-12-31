@@ -165,13 +165,16 @@ static func _army(g, t: Dictionary) -> Array:
 
 # Defend the town most at risk or join an existing attack. When the front
 # is quiet, the closest friendly or hostile town becomes the destination.
+# Border companies can be hired to patrol or occupy a local post instead.
 static func _destination(g, party: Dictionary, defend: bool) -> int:
 	var site := -1
 	var best := -INF
-	for i in 6:
+	var area := War.district(party)
+	var targets := War.posts(area) if area else range(6)
+	for i in targets:
 		if (g.war.owners[i] == party.faction) != defend:
 			continue
-		var siege: Dictionary = g.war.sieges[i]
+		var siege: Dictionary = g.war.sieges[i] if i < 6 else {}
 		if not defend and siege and siege.faction != party.faction:
 			continue
 		var score: float = -party.pos.distance_to(Geo.PLACES[i])
@@ -194,8 +197,10 @@ static func _mercenaries(g, party: Dictionary) -> Array:
 		if site < 0:
 			continue
 		var task := "Defend" if defend else "Attack"
+		if site >= 6:
+			task = "Patrol" if defend else "Occupy"
 		var cost := 23 if defend else 31
-		var order := _offer("dispatch", "%s %s" % [task, g.sites[site].name],
+		var order := _offer("dispatch", "%s %s" % [task, War.NAMES[site]],
 			"%d gold · March for %s" % [cost, War.FACTIONS[party.faction]], cost)
 		order.site = site
 		result.append(order)

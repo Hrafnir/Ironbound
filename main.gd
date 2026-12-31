@@ -32,6 +32,8 @@ var saves := preload("res://save_book.gd").new()
 var muted := false
 var in_battle := false
 var place := 0
+var quest_site := -1
+var show_history := false
 var field_options := []
 var field_side := -1
 var field_time := -1
@@ -145,7 +147,7 @@ func _sync():
 		if fight.kind=="field":
 			mixer.scene("fort" if fight.operation.mode=="siege" else ("coast" if fight.operation.site==4 else "battle"))
 		else:
-			mixer.scene(["battle","fort","battle","battle","coast","fort"][game.location])
+			mixer.scene(["battle","fort","battle","battle","coast","fort"][game.current_job().get("region",game.location)])
 	else:
 		mixer.scene("camp" if modal in ["camp","event"] else "map")
 	hover = ""
@@ -275,6 +277,7 @@ func _input(event):
 			KEY_M: command("audio")
 			KEY_V: command("inspect")
 			KEY_I: command("inventory")
+			KEY_J: command("quests")
 			KEY_F11: _fullscreen()
 			KEY_H:
 				if not modal: open("help")
@@ -486,6 +489,51 @@ func command(key:String):
 	if action not in ["sign","hex","end","guard","audio","travel","start","hire","food","upgrade","learn"]: mixer.fx("click")
 	if not in_battle and not modal and atlas.command_map(action,choice): return
 	match action:
+		"quests","quest_at":
+			if in_battle or modal not in ["","quests"] or game._blocked(): return
+			if action=="quests" and modal=="quests":
+				open("")
+				return
+			show_history = false
+			quest_site = choice if action=="quest_at" and Campaign.Winter.lead(game.plot,choice) else Campaign.Winter.current(game).site
+			toast_left = 0
+			open("quests")
+			return
+		"quest_history":
+			if modal=="quests" and game.plot.step>0: show_history = not show_history
+			return
+		"quest_cargo":
+			if modal!="quests" or show_history or choice!=quest_site or not Campaign.Winter.lead(game.plot,choice): return
+			var origin:int = game.march.site
+			if origin<6 or Campaign.Strategy.site(game,origin).get("delivery",-1)!=choice: return
+			if Campaign.Strategy.reason(game,origin,1): return
+			say(Campaign.Strategy.act(game,origin,1))
+			_store()
+			command("quest_focus/%d"%choice)
+			return
+		"quest_focus","quest_fight":
+			if modal!="quests" or show_history or choice!=quest_site or not Campaign.Winter.lead(game.plot,choice) or game._blocked(): return
+			if action=="quest_focus":
+				open("")
+				atlas._select_site(choice)
+				atlas.follow = false
+				atlas.center = atlas.destination
+				atlas._bound()
+				return
+			if choice!=game.march.site: return
+			if choice<6:
+				place = choice
+				open("")
+				command("start")
+				return
+			var job := Campaign.Winter.mission(game,choice)
+			if not job or not job.available: return
+			fight.start(game.quest_party(choice),job)
+			_deploy()
+		"quest_choice":
+			if modal!="quests" or show_history or quest_site!=game.march.site or not Campaign.Winter.choice(game,choice): return
+			quest_site = Campaign.Winter.current(game).site
+			mixer.fx("level")
 		"save_game","load_game":
 			saves.show(self,action=="save_game")
 			return
@@ -652,7 +700,7 @@ func command(key:String):
 			var job := game.contract(place)
 			if not job.available or in_battle: return
 			atlas.pause()
-			fight.start(game.party(),job)
+			fight.start(game.quest_party(place),job)
 			var oaths := game.oaths(champion)
 			if not game.take_oath(oaths[pledge].key,champion): return
 			_deploy()

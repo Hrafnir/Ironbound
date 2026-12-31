@@ -12,11 +12,11 @@ func _initialize() -> void:
 	if not OS.is_debug_build() or DisplayServer.get_name() != "headless":
 		quit(1)
 		return
-	var ok = _routes() and _hours() and _orders() and _costs() and _pacts() and _saves()
+	var ok = _frontier() and _routes() and _hours() and _orders() and _costs() and _pacts() and _saves()
 	if FileAccess.file_exists(path):
 		DirAccess.remove_absolute(path)
 	if ok:
-		print("PASS  March · 720 routes, wilderness, pursuit, waiting, mixed pace, payroll, pacts, freight, mid-route saves")
+		print("PASS  March · %d routes, wilderness, pursuit, waiting, mixed pace, payroll, pacts, freight, mid-route saves" % (Geo.PLACES.size() * (Geo.PLACES.size() - 1) * 3))
 	quit(0 if ok else 1)
 
 
@@ -26,6 +26,35 @@ func _company():
 	g.food = 500
 	g.war = War.fresh(39)
 	return g
+
+
+func _frontier():
+	assert(Geo.PLACES.size() == 40 and Geo.PLACES[0] == Vector2(1450,1005))
+	assert(Geo.ORIGIN == Vector2(-3200,-1800) and Geo.SIZE == Vector2(6400,3600))
+	assert(Geo.speed(Vector2.ZERO) > 0 and Geo.speed(Vector2(-1,-1)) > 0)
+	assert(Geo.speed(Vector2(3050,1720)) == 0)
+	for ford in Geo.FORDS:
+		assert(Geo.speed(ford) == 1.0)
+	for i in Geo.PLACES.size():
+		var site: Vector2 = Geo.PLACES[i]
+		assert(Geo.PLACES.count(site) == 1 and Geo.speed(site) > 0)
+		if i >= 16:
+			assert((site.x < 0) == (i < 32) and (site.y < 0) == (i >= 24))
+	var g = _company()
+	for dest in [16, 26, 33, 0]:
+		var plan := March.plan(g, Geo.PLACES[dest], 2, dest)
+		assert(plan.hours > 1 and not plan.short)
+		assert(March.start(g, Geo.PLACES[dest], 2, dest).is_empty())
+		for h in plan.hours:
+			March.tick(g)
+			if h == plan.hours / 2:
+				assert(g.save_game(path))
+				var loaded := Campaign.new()
+				assert(loaded.load_game(path) and loaded.march == g.march)
+				g = loaded
+		assert(g.march.site == dest and g.march.pos == Geo.PLACES[dest])
+		assert(g.strategy.position == dest and g.location == 0)
+	return true
 
 
 func _routes():
@@ -53,7 +82,7 @@ func _routes():
 					assert(plan.hours >= normal)
 				else:
 					assert(plan.hours <= normal and plan.healing == 0)
-				if i in [7, 13] and j == Strategy.POSTS[i - 6].delivery:
+				if i >= 6 and j == Strategy.POSTS[i - 6].get("delivery", -1):
 					var window: int = Strategy.POSTS[i - 6].time * 24
 					print("Cargo %d → %d · %s · %d h / %d h" % [i, j, Strategy.PACES[pace], plan.hours, window])
 					assert(plan.hours <= window)
@@ -90,10 +119,10 @@ func _hours():
 
 func _orders():
 	var g = _company()
-	for bad in [Vector2(NAN, 0), Vector2(-1, -1), Vector2(3190, 1790)]:
+	for bad in [Vector2(NAN, 0), Geo.ORIGIN - Vector2.ONE, Geo.LIMIT + Vector2.ONE, Vector2(3040, 1700)]:
 		assert(not March.start(g, bad).is_empty() and not g.march.moving)
 	assert(March.plan(g, Geo.PLACES[1], -1).is_empty())
-	assert(March.plan(g, Geo.PLACES[1], 0, 16).is_empty())
+	assert(March.plan(g, Geo.PLACES[1], 0, Geo.PLACES.size()).is_empty())
 	g.gold = 0
 	var escorted := March.plan(g, Geo.PLACES[5], 1, 5)
 	assert(escorted.short and not March.start(g, Geo.PLACES[5], 1, 5).is_empty())
@@ -109,7 +138,7 @@ func _orders():
 	var pos := March.next_pos(g)
 	assert(March.tick(g).is_empty() and pos == g.march.pos)
 	var prior: Dictionary = g.march.duplicate(true)
-	assert(not March.start(g, Vector2.ZERO).is_empty() and g.march == prior)
+	assert(not March.start(g, Geo.ORIGIN - Vector2.ONE).is_empty() and g.march == prior)
 	var target: Vector2 = Geo.PLACES[3] + Vector2(12, 1)
 	assert(March.redirect(g, target).is_empty() and g.march.pace == 0)
 	assert(March.redirect(g, target).is_empty() and g.gold == 5000 - escorted.toll)

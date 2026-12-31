@@ -1,6 +1,7 @@
 extends "res://canvas.gd"
 
 const Briefing = preload("res://briefing.gd")
+const Quests = preload("res://quests.gd")
 const SavePanel = preload("res://save_panel.gd")
 const WarRoom = preload("res://war_room.gd")
 
@@ -11,6 +12,7 @@ func _draw():
 		match ui.modal:
 			"inspect": _inspect_kit()
 			"hero": _hero()
+			"quests": Quests.render(self)
 			"war": WarRoom.render(self)
 			"engage": Briefing.render(self)
 			"oath": _oath()
@@ -234,7 +236,7 @@ func _log():
 		rule(365,322,870)
 	else:
 		tx(f.objective,366,232,25,GOLD,title,841)
-		tx("Round %d   ·   %s"%[f.round_no,f.operation.name if f.kind=="field" else g.sites[g.location].name],366,272,21,TEXT)
+		tx("Round %d   ·   %s"%[f.round_no,f.operation.name if f.kind=="field" else Campaign.Strategy.here(g)],366,272,21,TEXT)
 		if f.kind=="field":
 			tx("Against "+f.operation.enemy_name,366,311,18,GOLD,strong,848)
 		if g.oath!="none":
@@ -262,13 +264,13 @@ func _result():
 		_victory_report()
 		return
 	_box(Rect2(377,109,846,682),false)
-	var heading:String = g.goal() if ending else ("Victory at "+g.sites[g.location].name if win else ("Retreat" if f.result=="retreat" else "Defeat"))
+	var heading:String = g.goal() if ending else ("Victory at "+Campaign.Strategy.here(g) if win else ("Retreat" if f.result=="retreat" else "Defeat"))
 	if not ending and f.kind=="field": heading += "   ·   "+f.operation.name
 	icon("crown" if win else "skull",439,174,45)
 	tx(heading,487,186,34,PALE,title,685)
 	rule(421,220,759,true)
 	if ending:
-		var note := "No one stands with the Jarl now. By the light of the beacons, the prisoners walk home." if win else "No one remains to carry the wolf banner. The valley still waits for freedom."
+		var note := Campaign.Winter.ending(g) if win else "No one remains to carry the wolf banner. The valley still waits for freedom."
 		para(note,422,270,750,21)
 		tx("Day %d    ·    %d renown    ·    %d %s    ·    %d fallen"%[g.day,g.fame,g.roster.size(),"survivor" if g.roster.size()==1 else "survivors",g.fallen.size()],422,376,22,GOLD,strong)
 		draw_texture_rect(CAMP,Rect2(422,405,757,240),false)
@@ -300,7 +302,7 @@ func _result():
 func _victory_report():
 	_box(Rect2(162,73,1276,754),false)
 	icon("crown",226,139,44)
-	tx("Victory   ·   "+f.operation.name if f.kind=="field" else "Victory at "+g.sites[g.location].name,268,151,34,PALE,title,451)
+	tx("Victory   ·   "+f.operation.name if f.kind=="field" else "Victory at "+Campaign.Strategy.here(g),268,151,34,PALE,title,451)
 	rule(205,183,514,true)
 	var note_end := para(ui.report_text,206,222,510,16 if ui.report_text.length()>230 else 18,TEXT,body,1.23)
 	var heading_y := maxi(295,note_end+26)
@@ -424,13 +426,13 @@ func _help():
 	tx("The battlefield" if ui.in_battle else "Captain’s handbook",358,156,34,PALE,title)
 	rule(356,184,888,true)
 	var guide := [
-		["fame","Free the prisoners","Earn 60 renown to face the Jarl at Wolfscar. Your first victory at each site earns extra renown. Start with Bridge Watch in Stoneford."],
+		["fame","Free the prisoners","Press J to follow The Winter Tithe. Start at Stoneford. Show on map selects the next destination. Contracts and deliveries pay once."],
 		["move","On the road","Click land to march or a banner to meet a party. Right-click to halt. Space pauses time. Drag to pan, scroll to zoom. F finds your company. G opens the war room."],
 		["shop","Gear and talents","Press I to equip loot. Click a portrait to choose a memory and train. Learn core talents to unlock disciplines. Hits in victories build weapon mastery."],
 		["battle","Join a battle","Click a party to attack it. Open Battles to join either side of a clash or siege. Travel takes time. You confirm the battle once in reach."],
 		["book","Save and load","Open the menu to save (Shift + S) or load (Shift + L). Battle start lets you try again after a loss. Autosaves never replace your six manual saves."]]
 	if g.status=="active" and g._wins[5]>0:
-		guide[0] = ["fame","The free valley","You freed the prisoners. Keep taking contracts for each town’s two relics. Harder fights and kept oaths improve your chances."]
+		guide[0] = ["fame","The free valley","You freed the prisoners. Finish outstanding contracts and fight on the roads to find relics. Harder fights and kept oaths improve your chances."]
 	if ui.in_battle:
 		guide = [
 			["move","Give orders","Select a mercenary by clicking, pressing 1–6 or using Tab. Click a teal hex to move or a red-ringed enemy to attack. Hover to see hit chance and damage."],

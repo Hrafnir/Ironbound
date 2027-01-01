@@ -178,6 +178,29 @@ func _select_site(i:int):
 		follow = false
 		_bound()
 
+func _envoy_site() -> int:
+	return g.envoy.active.get("site",-1)
+
+func _envoy_left() -> int:
+	return maxi(0,g.envoy.active.expires-g.war.hour)
+
+func _envoy_tip() -> String:
+	var job:Dictionary = g.envoy.active
+	var mission:String = Campaign.Envoy.TITLES[job.state][job.pair]
+	return "%s   ·   Stop %d of 2 at %s   ·   %d h left   ·   Before day %d, %02d:00   [N]"%[
+		mission,job.step+1,War.NAMES[job.site],_envoy_left(),job.expires/24+1,job.expires%24]
+
+# Look up the next stop without cancelling a paid march or responding
+# on the captain’s behalf. Travel and the mission are separate orders.
+func focus_envoy(site:int):
+	if caught or site<0 or site>=Geo.PLACES.size(): return
+	_select_site(site)
+	follow = false
+	zoom = clampf(zoom,0.48,0.85)
+	center = destination
+	_bound()
+
+
 func focus_writ(row:Dictionary):
 	pause()
 	follow = false
@@ -294,7 +317,13 @@ func _hour():
 	var accepted:int = g.signed_writs.size()
 	var patron:int = g.Service.employer(g)
 	var council:int = g.war.diplomacy.changes
+	var envoy := _envoy_site()
 	var result := March.tick(g)
+	var notice := ""
+	if envoy>=0 and not g.envoy.active:
+		notice = g.envoy.news[0] if g.envoy.news else "Diplomatic mission lapsed. Review the council record.  [N]"
+	elif envoy>=0 and not was_waiting and g.march.site==envoy:
+		notice = "Open your diplomatic mission to continue.  [N]"
 	var change := ""
 	if council!=g.war.diplomacy.changes:
 		if intent and not g.march.moving:
@@ -343,6 +372,16 @@ func _hour():
 		selected = guard.id
 		caught = true
 		ui.say("Bandits block the road. Choose your response.")
+		return
+	if notice:
+		pause()
+		if result:
+			recenter()
+			pace = 0
+		if change: notice += "   ·   "+change
+		elif patron>=0 and not g.service: notice += "   ·   Service complete.  [R]"
+		elif council!=g.war.diplomacy.changes: notice += "   ·   New treaty.  [P]"
+		ui.say(result+"  "+notice if result else notice)
 		return
 	if change:
 		pause()

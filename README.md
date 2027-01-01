@@ -4,7 +4,7 @@ A grain cart returns to Stoneford with a child’s mitten nailed to its bed. The
 
 Lead the Grey Wolves in a single-player mercenary RPG made in Godot 4.8. Choose who to trust, keep your fighters paid and command them in turn-based battles. While you follow the trail, armies lay siege to cities and caravans risk the roads.
 
-**Version 0.11.0 · Shifting Banners** brings peace treaties, alliances and declarations of war to the campaign. An army hunting the Wolves today could be asking for their help next week. Press **P** on the map for diplomacy, **R** for faction service, **K** for war contracts or **J** for quests.
+**Version 0.12.0 · Diplomatic Missions** lets the Wolves broker peace, provoke a war or break an alliance. Press **N** on the map for missions, **P** for treaties, **R** for faction service, **K** for war contracts or **J** for quests.
 
 [**Play Ironbound in your browser**](https://hrafnir.github.io/Ironbound/) · [Download the game](https://github.com/Hrafnir/Ironbound/releases/latest)
 
@@ -14,7 +14,7 @@ Lead the Grey Wolves in a single-player mercenary RPG made in Godot 4.8. Choose 
 
 **[Play online](https://hrafnir.github.io/Ironbound/)** in a desktop browser with WebGL 2 and a mouse. Each player has a separate campaign in their browser profile. Clearing site data or playing in private mode can erase progress. Desktop and browser saves are separate.
 
-**Offline browser** — Extract the entire [browser ZIP](https://github.com/Hrafnir/Ironbound/releases/download/v0.11.0/Ironbound-0.11.0-Browser.zip) and open **Play Ironbound.html**. Keep the assets folder beside it. Support for local files varies by browser.
+**Offline browser** — Extract the entire [browser ZIP](https://github.com/Hrafnir/Ironbound/releases/download/v0.12.0/Ironbound-0.12.0-Browser.zip) and open **Play Ironbound.html**. Keep the assets folder beside it. Support for local files varies by browser.
 
 **Godot desktop** — Import **project.godot** into Godot 4.8 and press **F5**. You can also download **Ironbound.pck** from Releases and run `godot --main-pack Ironbound.pck` using Godot 4.8.
 
@@ -26,15 +26,37 @@ Lead the Grey Wolves in a single-player mercenary RPG made in Godot 4.8. Choose 
 4. After victory, check the spoils and click any portrait with a gold star to spend training or talent points. The millers send 14 rations for the road. Camp if wounded and check your supplies at **Trade**.
 5. Press **J** on the map. In **Quests**, choose **Show on map** to find **Ashfield**. Review the journey and press **March to Ashfield** when ready. On arrival, press **J** again and choose how to help the carter.
 
+## Diplomatic missions
+
+Press **N** on the map, or press **P**, select a pair of banners and choose **Missions**. The current treaty determines your options. Preview both stops before committing. You can accept from anywhere and carry **one diplomatic mission at a time**, alongside your war contracts and cargo.
+
+![Diplomatic missions showing the two stops, available choices and treaty consequences](screenshots/Missions.png)
+
+1. Choose **Accept mission** to start the clock. Both stops share a deadline of **at least 96 hours**. Longer journeys allow normal marching time plus at least twelve hours. The councils keep meeting and a change in the agreement can end your mission early.
+2. Choose **Show on map** to locate the first stop. Check the arrival time, choose a pace and order the march. The sealed letter marks your current destination.
+3. On arrival, press **N** and pick one of two actions. Check the costs and effects before choosing. Follow the letter to the second stop and make your final choice **before** the deadline.
+
+| Mission | First stop | Second stop | Result |
+| --- | --- | --- | --- |
+| Broker peace between enemies | Spend 6 rations or 30 gold to escort prisoners. | Post a 35-gold bond or offer hostages at a cost of 8 morale. | Peace, 8 renown and +1 standing with each faction. |
+| Provoke a war between peaceful factions | Spend 30 gold on evidence or recruit false witnesses for 5 rations and 4 morale. | Decide which side declares war. | 50 gold, +1 standing with the attacker and −2 with the other side. |
+| Break an alliance | Bribe a clerk for 30 gold or steal the deed for 5 morale. | Testify for +1 standing with the second faction and −1 with the first, or pay 40 gold to stay anonymous. | 65 gold. The alliance ends and the factions remain at peace. |
+
+**Try The Price of Grain on day one.** In Stoneford, choose the Crown and the Commons. Accept the mission and **Feed the prisoners**. Choose **Show on map**, march to **White Pools**, then press **N** and **Post a bond**. Bring 6 rations and 35 gold in addition to your travel costs.
+
+Meeting places are fixed when you accept, even if the garrison changes. A peace mission can lift a siege, a declaration of war can pull in an ally, and breaking an alliance can cost you hired support. Check **P** for the new terms and **K** for orders you can still fulfill.
+
+![A completed prisoner exchange lifts the siege of Stoneford](screenshots/Peace.png)
+
 ## Shifting Banners
 
 Press **P** on the map or open **Diplomacy** from **Factions** or the **War room**. Select a pair of banners to see the current terms, what led to them and the earliest review date. The **Council record** lists recent decisions. The Wolves’ own standing determines who is hostile while you’re independent.
 
 ![Diplomacy showing a pair of banners, the terms between them and recent council decisions](screenshots/Diplomacy.png)
 
-The Crown, the Commons and the Church begin at war. Their councils meet after **72 hours** and then once a day. Losses, besieged towns, depleted treasuries and threats on a second front can push rulers toward peace. A common enemy can bring them into an alliance. A claim on a lost city can bring them back to war.
+The Crown, the Commons and the Church begin at war. Their councils meet after **72 hours** and then once a day. A diplomatic mission can change the terms before a council meets. Losses, besieged towns, depleted treasuries and threats on a second front can push rulers toward peace. A common enemy can bring them into an alliance. A claim on a lost city can bring them back to war.
 
-| Relationship | Earliest review | What it means while serving one side |
+| Relationship | Earliest council review | What it means while serving one side |
 | --- | --- | --- |
 | War | After 3 days | The other faction is an enemy. Its patrols can intercept you. You can attack its troops and earn victory pay. |
 | Peace | After 2 days | Trade and protect its caravans from bandits. You can’t attack it, join its wars or hire its mercenary companies. |
@@ -112,13 +134,14 @@ Six side quests become available during the investigation. Some offer supplies o
 
 * **Town contracts** pay once per campaign. Iron Crag, Brookstead, Grey Abbey and Brinehaven each offer a second job once you’ve won their first and secured Stoneford bridge. Stoneford’s second contract opens after you recover the ledger in the west. A change of ruler never resets the board.
 * **Quest battles and regular cargo deliveries** also pay once. You can try an unfinished fight again if the company survives. An overdue cargo delivery costs you the bond, but you can take it again after the waiting period.
+* **Diplomatic missions** reopen after seven days for each pair affected by a successful mission. If you abandon a mission, miss its deadline or a council decision ends it early, that pair waits 48 hours before accepting another mission. Costs already paid are lost. If an ally must join the talks, its waiting period applies too.
 * **War contracts** pay once for each incident. A new siege, caravan attack or shortage can generate new work, even where you’ve finished every town contract.
 * **Field battles** follow the war. You can still join clashes, attack moving parties and fight in sieges after clearing a town’s contracts. Only the story siege can free the prisoners at Wolfscar.
 * After defeating the Jarl and his guard, choose **Keep playing** to equip your spoils, pursue missing relics and take two final, one-time patrols at Wolfscar. The company still needs pay and food.
 
 ## Save, load and retry
 
-Ironbound resumes your **Autosave** on launch. It records your quest choices, completed jobs, route, chosen side, war, hired support, oath and tactical battle, even during an allied or enemy turn. Treaties, council decisions, open offers, signatures, standing, service pay, deadlines and the wait after breaking a contract survive a reload. Loading a save restores the campaign clock at the saved hour.
+Ironbound resumes your **Autosave** on launch. It records your quest choices, completed jobs, route, chosen side, war, hired support, oath and tactical battle, even during an allied or enemy turn. Treaties, council decisions, diplomatic mission progress, open offers, signatures, standing, service pay, deadlines and the wait after breaking a contract survive a reload. Loading a save restores the campaign clock at the saved hour.
 
 * **Shift + S** opens **Save game** from the map or an active battle. Pick one of six manual slots. Empty slots save immediately. Replacing an occupied slot requires confirmation. Finish any open event or battle report before saving.
 * **Shift + L** opens **Load game**. Check the day, location or battle round, then confirm your choice. Loading a manual save or checkpoint replaces the autosave. Starting a new campaign also replaces the autosave. Your six manual saves stay intact.
@@ -132,7 +155,9 @@ On desktop, the autosave is `user://ironbound.save`. The checkpoint adds `.battl
 
 ### Continuing an older campaign
 
-**Saves from 0.10.0** keep your employer, pay, signed orders and any battle in progress. When upgrading an older save, the three factions remain at war for at least 72 game hours from the saved hour. Future loads keep the council schedule. Back up a save first if you plan to return to an older version.
+**Saves from 0.11.0** keep the existing treaties, council record, retainer, signed orders and any battle in progress. You start with no diplomatic mission underway.
+
+**Saves from 0.10.0** keep your employer, pay, signed orders and any battle in progress. When upgrading from 0.10.0 or earlier, all three factions begin at war. Their first council review comes 72 game hours after the saved hour. Future loads keep the council schedule. Back up a save first if you plan to return to an older version.
 
 **Saves from 0.9.0** keep your standing, signed war contracts, deadlines and campaign progress. You start independent and can sign your first retainer from the map.
 
@@ -283,6 +308,7 @@ Each victory brings two to four pieces. A kept oath adds a local reward. More di
 | Mouse wheel / + / − | Zoom the map |
 | F / Home | Find and follow the company on the map |
 | Battles | List active clashes and sieges and choose a side |
+| N | Review diplomatic missions, locate your next stop or choose an action there |
 | P | Open Diplomacy, compare treaties and read the council record |
 | R | Open Factions, compare terms, sign or break a retainer, or make amends |
 | K | Open War contracts on the map, review signed orders or deliver provisions |
@@ -304,7 +330,7 @@ Armor is repaired after battle. A first fall leaves a permanent scar and reduces
 
 ## Project notes
 
-The campaign spans six provinces, six towns and 34 frontier posts. It includes 11 town contracts, two postgame patrols, six side quests, 11 regular delivery routes and three types of war contract. Each faction offers three service terms. Eight mercenaries can join the company.
+The campaign spans six provinces, six towns and 34 frontier posts. It includes 11 town contracts, two postgame patrols, six side quests and 11 regular delivery routes. The war generates three kinds of contract and nine diplomatic missions across the three pairs of factions. Each faction offers three service terms. Eight mercenaries can join the company.
 
 The art direction and built-in Imagegen prompts are in [art/prompts.md](art/prompts.md). Original instrumental music and effects were created with Sound and mixed for the game. Runtime audio is in [audio](audio/).
 
@@ -318,6 +344,9 @@ godot --headless -s res://tests/war_test.gd
 godot --headless -s res://tests/writs_test.gd
 godot --headless -s res://tests/war_contracts_test.gd
 godot --headless --fixed-fps 60 -s res://tests/war_contracts_ui_test.gd
+godot --headless -s res://tests/envoy_test.gd
+godot --headless --fixed-fps 60 -s res://tests/envoy_ui_test.gd
+godot --headless --fixed-fps 60 -s res://tests/envoy_map_test.gd
 godot --headless -s res://tests/diplomacy_test.gd
 godot --headless -s res://tests/diplomatic_war_test.gd
 godot --headless -s res://tests/diplomacy_service_test.gd
@@ -348,6 +377,8 @@ godot --headless --export-pack Desktop ../Ironbound.pck
 The war test simulates four 30-day campaigns. Append `-- --long` to run 24. The march test covers 4,680 routes, pursuit, payroll and saves in transit. The encounter test covers trade, reinforcements, ambushes and hired support. The overland test exercises mouse and keyboard controls, intercepting a caravan and reloading a pursuit. The strategy test exercises all 34 posts, delivery limits, payroll, tactical bonuses and map controls. The winter test covers the campaign story.
 
 The writs test follows incidents from posting to closure and checks expiry and recovery. The war contracts test covers signed and unsigned orders, both sides of a battle, supply handovers, duplicate payouts and migration from 0.8.0 saves. The war contracts UI test uses the map, quest journal, notice board and briefing, then checks that signed orders survive a battle reload.
+
+The envoy test follows a two-stop journey and checks all 36 decision paths across nine missions, including treaty changes, costs, standing, time limits, repeat attempts and upgrades from 0.11.0 saves. The mission UI and map tests cover the journal, destination markers, travel, arrival and deadline warnings.
 
 The diplomacy tests cover council decisions, alliances and changes on the front. The diplomacy UI test follows treaties through the map, war room and service panel. The diplomacy service test checks which battles, orders, trades and hires remain available when treaties change during service. It also resumes a siege from 0.9.0 and 0.10.0 saves.
 

@@ -73,8 +73,8 @@ static func valid(m: Dictionary) -> bool:
 
 # Integrate the cost along the actual polyline. A straight segment can
 # cross several terrain types. Retain all bends for drawing and pursuit.
-static func _route(g, goal: Vector2, pace: int, site: int) -> Dictionary:
-	var start: Vector2 = g.march.pos
+# Mission deadlines and travel orders use identical terrain and rounding.
+static func route_between(start:Vector2, goal:Vector2, pace:int, site:int, shortcut:=false) -> Dictionary:
 	if not _land(goal) or start.distance_to(goal) < 0.001:
 		return {}
 	var source := Geo.path(start, goal)
@@ -104,7 +104,7 @@ static func _route(g, goal: Vector2, pace: int, site: int) -> Dictionary:
 	var hours := ceili((cost - 0.0004) / budget)
 	if hours < 1 or hours > MAX_HOURS:
 		return {}
-	if site >= 0 and 10 in g.strategy.pacts and Strategy.province(g.strategy.position) != Strategy.province(site):
+	if shortcut:
 		var adjusted := mini(hours, maxi(HOURS, hours - HOURS))
 		budget *= float(hours) / adjusted
 		hours = adjusted
@@ -155,7 +155,8 @@ static func plan(g, pos: Vector2, pace: int = 0, site: int = -1) -> Dictionary:
 	if same:
 		route = {"path":m.path.duplicate(), "steps":m.steps.duplicate(), "hours":m.hours, "site":site, "pace":pace}
 	else:
-		route = _route(g, goal, pace, site)
+		var shortcut:bool = site >= 0 and 10 in g.strategy.pacts and Strategy.province(g.strategy.position) != Strategy.province(site)
+		route = route_between(m.pos, goal, pace, site, shortcut)
 	if route.is_empty():
 		return {}
 	var count: int = g.roster.size()

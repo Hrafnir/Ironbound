@@ -115,6 +115,8 @@ var event: Dictionary
 var status: String
 const Diplomacy = preload("res://diplomacy.gd")
 const Service = preload("res://service.gd")
+const Envoy = preload("res://envoy.gd")
+var envoy:Dictionary
 var service:Dictionary
 var service_until:int
 var reputation: Dictionary
@@ -160,6 +162,7 @@ func reset() -> void:
 	battle = {}
 	event = {}
 	status = "active"
+	envoy = Envoy.fresh()
 	service = {}
 	service_until = 0
 	reputation = {CROWN: 0, COMMONS: 0, CHURCH: 0}
@@ -315,12 +318,17 @@ func _war_hour() -> void:
 	var before := Contracts.signed(self)
 	var previous:int = war.diplomacy.changes
 	War.tick(war,march.pos if march.site<0 else Vector2.INF,Service.enemies(self),contacts.parties)
+	_reconcile_front(before,previous)
+	Service.tick(self)
+	Envoy.tick(self)
+
+
+func _reconcile_front(before:Array,previous:int) -> void:
 	Contracts.reconcile(self,before)
 	if previous!=war.diplomacy.changes:
 		Service.realign(self)
 		for i in range(war.diplomacy.changes-previous-1,-1,-1):
 			_note(war.diplomacy.news[i].get_slice("   ",1))
-	Service.tick(self)
 
 
 func current_job() -> Dictionary:
@@ -1154,7 +1162,7 @@ func _save_data() -> Dictionary:
 		"version":SAVE_VERSION, "day":day, "gold":gold, "food":food, "fame":fame,
 		"morale":morale, "location":location, "strategy":strategy, "roster":roster, "fallen":fallen,
 		"journal":journal, "battle":battle, "event":event, "status":status,
-		"service":service, "service_until":service_until,
+		"service":service, "service_until":service_until, "envoy":envoy,
 		"reputation":reputation, "wins":_wins, "next_id":_next_id,
 		"chapter":_chapter, "seed":_seed, "banner":_banner, "stories":_stories,
 		"oath":oath, "oath_member":_oath_member, "sworn":_sworn,
@@ -1208,7 +1216,7 @@ func _valid_save(data: Dictionary, legacy: bool = false) -> bool:
 	for faction in [CROWN, COMMONS, CHURCH]:
 		if not data.reputation.get(faction) is int or data.reputation[faction] not in [-3,-2,-1,0,1,2,3]:
 			return false
-	if not Service.valid(data): return false
+	if not Service.valid(data) or not Envoy.valid(data): return false
 	if data.chapter not in [0,1,2,3] or data.banner not in [0,1,2]:
 		return false
 	if not data.event.is_empty():
@@ -1370,6 +1378,7 @@ func load_game(path: String = SAVE_PATH) -> bool:
 	if data is Dictionary and not data.has("service") and not data.has("service_until"):
 		data.service = {}
 		data.service_until = 0
+	if data is Dictionary and not data.has("envoy"): data.envoy = Envoy.fresh()
 	if data is Dictionary and not data.has("oath"):
 		data.merge({"oath":"none", "oath_member":-1, "sworn":false, "oaths_kept":0, "oaths_broken":0})
 	if data is Dictionary and data.get("version") == 1 and not _migrate_v1(data):
@@ -1396,6 +1405,7 @@ func load_game(path: String = SAVE_PATH) -> bool:
 	event = data.event
 	status = data.status
 	reputation = data.reputation
+	envoy = data.envoy
 	service = data.service
 	service_until = data.service_until
 	_wins = data.wins

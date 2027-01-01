@@ -29,6 +29,7 @@ func _draw():
 	if watched and watched.route: _road(watched.route,Color("e98266"),watched.pos)
 	for i in range(Geo.PLACES.size()-1,-1,-1): _town(i)
 	_player()
+	if _envoy_site()>=0: _place_dispatch(_envoy_site())
 	for p in g.war.parties:
 		if p.strength>0: _traveler(p)
 	for item in names: _label(item)
@@ -121,30 +122,84 @@ func _town(i:int):
 		r.position.y = 149
 	if r.position.x<0 and p.x>0: r.position.x = 3
 	if r.end.x>MAP.end.x and p.x<MAP.end.x: r.position.x = MAP.end.x-r.size.x-3
+	var dispatch := i==_envoy_site()
 	var hovertext := "%s  ·  %s  ·  %s"%[War.NAMES[i],War.FACTIONS[owner],Campaign.Service.status(g,owner)]
 	if i<6: hovertext += "  ·  %d defenders"%g.war.garrison[i]
 	if siege: hovertext += "  ·  Siege %d%%"%siege.progress
 	var key := "site/%d"%i
+	if dispatch: hovertext = _envoy_tip()
 	hot(dst.intersection(MAP),key,hovertext)
 	var marked:bool = g.war.writs.open.any(func(j): return j.kind=="supply" and j.site==i and j.id in g.signed_writs)
-	if zoom<0.32 and not active and not quest and not siege and not marked and ui.hover!=key:
+	if zoom<0.32 and not dispatch and not active and not quest and not siege and not marked and ui.hover!=key:
 		lozenge(p.x,p.y+1,7,INK)
 		lozenge(p.x,p.y+1,5,LIGHT[owner])
 		occupied.append(dst)
 		return
 	names.append([r,key,hovertext,i,owner,font_size,active,siege])
-	occupied.append(r.grow(4))
+	if not dispatch: occupied.append(r.grow(4))
 	if i<6: occupied.append(Rect2(p-Vector2(23,35),Vector2(46,37)))
+
+# Reserve the entire destination tag before placing moving troops. Give
+# the sealed letter priority over other names on the kingdom overview.
+func _place_dispatch(site:int):
+	for item in names:
+		if item[3]!=site: continue
+		var r:Rect2 = item[0]
+		r.size.x += 34
+		r.position.x = clampf(r.position.x-17,29,MAP.end.x-r.size.x-29)
+		r.position.y = clampf(r.position.y,150,665-r.size.y)
+		var best := INF
+		var origin := r.position
+		for offset in [0,1,-1,2,-2]:
+			var candidate := Rect2(origin+Vector2(0,offset*(r.size.y+10)),r.size)
+			if candidate.position.y<149 or candidate.end.y>666: continue
+			var padded := candidate.grow_individual(24,3,24,6)
+			var cost:float = absf(offset)*85
+			for taken in occupied:
+				cost += padded.intersection(taken).get_area()
+			if cost<best:
+				r = candidate
+				best = cost
+		item[0] = r
+		occupied.append(r.grow_individual(25,5,25,9))
+		occupied.append(Rect2(screen(Geo.PLACES[site])-Vector2(14,14),Vector2(28,28)))
+		names.erase(item)
+		names.append(item)
+		return
+
+# Folded vellum and a small wax seal distinguish diplomatic missions from
+# the book on story quests and quill markers on military contracts.
+func _letter(x:float,y:float):
+	var paper := Rect2(x-11,y-7,22,14)
+	draw_rect(paper.grow(1),INK)
+	grad(paper,PALE,GOLD)
+	line(x-11,y-7,x,y+1,BRASS)
+	line(x+11,y-7,x,y+1,BRASS)
+	draw_circle(Vector2(x,y+2),4,RUST,true,-1,true)
+	draw_circle(Vector2(x-1,y+1),2,Color("dc7049"),true,-1,true)
 
 func _label(item:Array):
 	var r:Rect2 = item[0]
 	var i:int = item[3]
 	var owner:int = item[4]
 	var siege:Dictionary = item[7]
+	var dispatch := i==_envoy_site()
 	var over := hot(r.intersection(MAP),item[1],item[2])
 	var color:Color = LIVERY[owner]
 	var big := bool(item[6]) or over
 	var active:bool = i in g.strategy.pacts
+	var tint := _envoy_tint() if dispatch else GOLD
+	if dispatch:
+		var point := screen(Geo.PLACES[i])
+		hot(Rect2(point-Vector2(13,13),Vector2(26,26)).intersection(MAP),item[1],item[2])
+		var anchor := point.clamp(r.position,r.end)
+		if anchor.distance_to(point)>8:
+			draw_line(point,anchor,INK,3.0,true)
+			draw_line(point,anchor,tint,1.3,true)
+		var pulse := 0.67+0.23*sin(clock*3.0)
+		draw_arc(point,11+3*pulse,0,TAU,32,Color(tint,pulse),1.8,true)
+		lozenge(point.x,point.y,5,INK)
+		lozenge(point.x,point.y,3,tint)
 	draw_rect(r.grow(2),Color("130f0ceb"))
 	panel(r,Color("36514a") if big else Color("292b28"),Color("142123") if big else Color("101312"))
 	var enemy := Campaign.Service.hostile(g,owner)
@@ -153,11 +208,17 @@ func _label(item:Array):
 	if enemy: draw_line(Vector2(r.position.x+2,r.position.y+2),Vector2(r.end.x-2,r.position.y+2),CORAL,1.7,true)
 	var x := r.position.x+16
 	var y := r.get_center().y
+	if dispatch:
+		frame(r.grow(2),PALE if over else tint)
+		draw_rect(Rect2(r.position+Vector2.ONE,Vector2(31,r.size.y-2)),Color("193f3a"))
+		line(x+16,r.position.y+1,x+16,r.end.y-1,tint)
+		_letter(x,y)
+		x += 34
 	var flag := PackedVector2Array([Vector2(x-9,y-10),Vector2(x+9,y-10),Vector2(x+9,y+6),Vector2(x,y+11),Vector2(x-9,y+6),Vector2(x-9,y-10)])
 	draw_colored_polygon(flag,color)
 	draw_polyline(flag,LIGHT[owner],1.0,true)
 	icon("lock" if i==5 and g.plot.step<Campaign.Winter.FINAL else ("crown" if active else ["crown","axe","day"][owner]),x,y-1,14)
-	tx(War.NAMES[i],x+15,y+item[5]*0.36,item[5],Color("ffdd93") if big else PALE,title if i<6 else strong,r.size.x-36,L,true)
+	tx(War.NAMES[i],x+15,y+item[5]*0.36,item[5],Color("ffdd93") if big else PALE,title if i<6 else strong,r.end.x-x-20,L,true)
 	if siege:
 		bar(r.position.x,r.end.y+2,r.size.x,5,siege.progress,100,CORAL)
 		var stamp := Rect2(r.end.x-10,y-15,30,30)
@@ -370,16 +431,37 @@ func _controls():
 		button(Rect2(955,687,213,39),"halt","Halt  ·  %d h left"%g.march.hours,"",false,not caught,"Cancel the march  [Right click]")
 	else: tx("Drag to pan   ·   Scroll to zoom",957,713,16,MUTED,strong,199,R)
 
+func _envoy_tint() -> Color:
+	var late:bool = g.march.moving and g.march.dest==_envoy_site() and g.march.hours>=_envoy_left()
+	return CORAL if _envoy_left()<=24 or late else MINT
+
+func _mission_button():
+	var r := Rect2(765,751,149,37)
+	if not g.envoy.active:
+		button(r,"envoy","Missions  [N]","book",false,not caught,"Carry messages between the warring factions.",17)
+		return
+	var over := hot(r,"envoy",_envoy_tip(),not caught)
+	var tint := _envoy_tint() if not caught else MUTED
+	var here:bool = g.march.site==_envoy_site()
+	var label := "Here" if here else "Envoy"
+	draw_rect(Rect2(r.position+Vector2(0,3),r.size),Color("07070882"))
+	panel(r,Color("385954") if over else Color("273f39"),Color("12211f"))
+	frame(r,PALE if over else tint)
+	_letter(784,769)
+	tx(War.NAMES[_envoy_site()],799,767,16,PALE,strong,109,C)
+	tx("%s · %d h"%[label,_envoy_left()],799,783,14,tint,strong,109,C)
+
 func _roster():
 	panel(Rect2(0,742,1190,158))
 	line(0,742,1190,742,BRASS,2)
 	line(0,746,1190,746,EDGE)
-	tx("The Grey Wolves",26,778,25,PALE,title)
-	tx("%d / 6"%g.roster.size(),263,777,17,GOLD,strong)
-	button(Rect2(325,751,162,37),"service","Factions   [R]","crown",false,not caught,"Standing, pay and military service.",17)
-	button(Rect2(502,751,220,37),"inventory","Inventory    [ I ]","armor",false,true,"Compare gear, visit the merchant and equip the company.",17)
+	tx("The Grey Wolves",24,778,25,PALE,title,202)
+	tx("%d / 6"%g.roster.size(),232,777,17,GOLD,strong,46,C)
+	button(Rect2(289,751,142,37),"service","Factions   [R]","crown",false,not caught,"Standing, pay and military service.",17)
+	button(Rect2(440,751,149,37),"inventory","Inventory   [I]","armor",false,true,"Compare gear, visit the merchant and equip the company.",17)
 	var news:bool = g.war.diplomacy.pairs.any(func(t): return t.since>0 and t.since+3>g.war.hour)
-	button(Rect2(736,751,178,37),"diplomacy","Diplomacy  [P]","quill",news,not caught,"Wars, peace and alliances. Inspect each treaty.",17)
+	button(Rect2(598,751,158,37),"diplomacy","Diplomacy  [P]","quill",news,not caught,"Wars, peace and alliances. Inspect each treaty.",17)
+	_mission_button()
 	if g.service:
 		var days := ceili((g.service.end-g.war.hour)/24.0)
 		var badge:String = War.FACTIONS[g.service.faction]+"   ·   %d d"%days
@@ -512,6 +594,9 @@ func _sidebar(plan:Dictionary,watched:Dictionary):
 			_paces(628)
 	if not caught:
 		_local_orders(i,watched)
+		if here and i==_envoy_site() and not watched:
+			var step := "Mission stop %d of 2"%[g.envoy.active.step+1]
+			button(Rect2(1220,143,350,36),"envoy","%s   ·   %d h left   [N]"%[step,_envoy_left()],"book",true,true,_envoy_tip(),18)
 		var faction:int = watched.faction if watched else (g.war.owners[i] if i>=0 else -1)
 		if faction>=0: hot(Rect2(1220,252,350,33),"service_at/%d"%faction,"View standing with "+War.FACTIONS[faction]+"   [R]")
 	rule(1220,686,350)
@@ -596,7 +681,13 @@ func _journey(plan:Dictionary,traveling:bool):
 		tx("MARCHING" if running else "PAUSED",1220,498,14,GOLD,small)
 		tx("%d h remaining"%g.march.hours,1370,499,20,PALE,strong,200,R)
 		tx(["Normal march","Escorted column","Forced march"][g.march.pace],1220,531,21,PALE,title)
-		para("Click open ground to change course. Right-click to halt here.",1220,563,350,18,TEXT)
+		if ui.place>=0 and ui.place==_envoy_site():
+			var spare:int = _envoy_left()-g.march.hours
+			var warning := "Too late to complete the mission." if spare<=0 else "%d h to spare on arrival."%spare
+			tx(warning,1220,563,18,CORAL if spare<=0 else MINT,strong,350)
+			tx("Right-click to halt here.",1220,588,17,TEXT,body,350)
+		else:
+			para("Click open ground to change course. Right-click to halt here.",1220,563,350,18,TEXT)
 		button(Rect2(1220,615,170,51),"play","Pause" if running else "Resume","",true)
 		button(Rect2(1400,615,170,51),"halt","Halt","")
 		return
@@ -608,7 +699,9 @@ func _journey(plan:Dictionary,traveling:bool):
 	var arrival := "Day %d, %02d:00   ·   +%d HP each"%[g.day+plan.days,(g.war.hour+plan.hours)%24,plan.recovery]
 	if plan.short: arrival = "Short of wages or rations"
 	if g.strategy.freight>=0 and g.day+plan.days>g.strategy.deadline: arrival = "Cargo will be overdue"
-	tx(arrival,1220,581,18,CORAL if plan.short or "overdue" in arrival else MUTED,strong,350,C)
+	var late:bool = ui.place>=0 and ui.place==_envoy_site() and plan.hours>=_envoy_left()
+	if late: arrival = "Too late to complete the mission."
+	tx(arrival,1220,581,18,CORAL if late or plan.short or "overdue" in arrival else MUTED,strong,350,C)
 	button(Rect2(1220,600,350,58),"travel","March to "+War.NAMES[ui.place],"move",true,g.gold>=plan.toll,"Time starts when you march. Space pauses the journey.",21)
 
 func _party_panel(p:Dictionary):

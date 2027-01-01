@@ -37,6 +37,9 @@ var service_faction := 0
 var service_term := 0
 var service_confirm := ""
 var treaty_index := 0
+var envoy_pair := 0
+var envoy_confirm := false
+var envoy_result := {}
 var writ_id := 0
 var writ_page := 0
 var writ_eta := -1
@@ -126,6 +129,10 @@ func _resume_game(world:Campaign, combat:Combat, damaged:=false):
 	service_confirm = ""
 	service_faction = 0
 	service_term = 0
+	treaty_index = 0
+	envoy_pair = 0
+	envoy_confirm = false
+	envoy_result = {}
 	writ_id = 0
 	writ_page = 0
 	pledge = 0
@@ -293,6 +300,7 @@ func _input(event):
 			KEY_K: command("writs")
 			KEY_R: command("service")
 			KEY_P: command("diplomacy")
+			KEY_N: command("envoy")
 			KEY_F11: _fullscreen()
 			KEY_H:
 				if not modal: open("help")
@@ -317,6 +325,9 @@ func _fullscreen():
 	win.mode = Window.MODE_WINDOWED if win.mode==Window.MODE_FULLSCREEN else Window.MODE_FULLSCREEN
 
 func _back():
+	if modal=="envoy" and envoy_confirm:
+		envoy_confirm = false
+		return
 	if modal=="service" and service_confirm:
 		service_confirm = ""
 		return
@@ -629,6 +640,56 @@ func _service_command(action:String,index:int):
 			_ignore_frame = Engine.get_process_frames()
 
 
+func _envoy_command(action:String,index:int):
+	if in_battle or game._blocked() or atlas.caught: return
+	if action in ["envoy","envoy_at"]:
+		if modal not in ["","war","writs","service","log","diplomacy","envoy"]: return
+		envoy_confirm = false
+		envoy_result = {}
+		if modal=="envoy" and action=="envoy":
+			open("")
+			return
+		if action=="envoy_at" and index not in [0,1,2]: return
+		envoy_pair = index if action=="envoy_at" else game.envoy.active.get("pair",treaty_index)
+		service_confirm = ""
+		toast_left = 0
+		open("envoy")
+		return
+	if modal!="envoy": return
+	if action in ["envoy_cancel","envoy_select","envoy_done"]:
+		envoy_result = {}
+		envoy_confirm = false
+		if action=="envoy_select" and index in [0,1,2]: envoy_pair = index
+		return
+	if envoy_confirm and action!="envoy_drop": return
+	var job := Campaign.Envoy.view(game,envoy_pair)
+	match action:
+		"envoy_focus":
+			if index!=envoy_pair or job.finished: return
+			treaty_index = envoy_pair
+			open("")
+			atlas.focus_envoy(job.site)
+			return
+		"envoy_accept":
+			if index!=envoy_pair or job.blocked: return
+			Campaign.Envoy.accept(game,index)
+		"envoy_choice":
+			if not job.active or not job.here or index not in [0,1] or job.choices[index].blocked: return
+			Campaign.Envoy.choose(game,index,envoy_result)
+		"envoy_drop":
+			if not job.active: return
+			if not envoy_confirm:
+				envoy_confirm = true
+				return
+			envoy_confirm = false
+			Campaign.Envoy.abandon(game)
+		_: return
+	atlas.last_key.clear()
+	_store()
+	_pending()
+	_ignore_frame = Engine.get_process_frames()
+
+
 func command(key:String):
 	if key=="inspect":
 		_inspect_gear()
@@ -645,10 +706,18 @@ func command(key:String):
 	if action in ["service","service_at","service_select","sign_service","break_service","amends","term","cancel_service"]:
 		_service_command(action,choice)
 		return
+	if action.begins_with("envoy"):
+		_envoy_command(action,choice)
+		return
 	if action=="diplomacy":
 		if in_battle or game._blocked() or atlas.caught: return
 		if modal=="diplomacy":
 			open("")
+			return
+		if modal=="envoy":
+			treaty_index = envoy_pair
+			envoy_confirm = false
+			open("diplomacy")
 			return
 		if modal not in ["","war","writs","service","log"]: return
 		service_confirm = ""

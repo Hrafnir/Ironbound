@@ -25,7 +25,8 @@ static func render(h) -> void:
 	h.tx("Diplomacy", 230, 116, 36, h.PALE, h.title, 250)
 	h.line(471, 86, 471, 119)
 	h.tx(_stamp(w.hour), 498, 111, 20, h.GOLD, h.strong, 198)
-	h.tx("Select a pair of banners", 704, 111, 18, h.MUTED, h.body, 258, h.R)
+	h.button(Rect2(755, 80, 220, 45), "envoy_at/%d" % index, "Missions  [N]", "book", true, true,
+		"Review diplomatic missions for the selected banners.", 19)
 	h.button(Rect2(988, 80, 184, 45), "service", "Relations  [R]", "quill", false, true,
 		"Check your standing or sign a retainer.", 17)
 	h.button(Rect2(1185, 80, 177, 45), "war", "War room", "battle", false, true,
